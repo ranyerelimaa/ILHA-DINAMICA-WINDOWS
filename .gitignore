@@ -1,0 +1,12 @@
+# Arquivos criados pelo Claudinho durante o uso (dados pessoais / estado local)
+config.json
+state.json
+log.txt
+events.jsonl
+sistema.json
+notificacoes.jsonl
+last-usage.json
+checkup-memoria.json
+relatorio-checkup.html
+backups/
+tmp/

@@ -1,0 +1,34 @@
+{
+    "modelo":  "haiku",
+    "cidade_clima":  "",
+    "pausas_saudaveis":  true,
+    "agua_min":  60,
+    "alongar_min":  90,
+    "vista_min":  30,
+    "nao_perturbe_tela_cheia":  true,
+    "avisar_tarefas_claude":  true,
+    "pomodoro_foco_min":  25,
+    "pomodoro_pausa_min":  5,
+    "rotinas":  [
+                    {
+                        "nome":  "Resumo dos e-mails de hoje",
+                        "pedido":  "Resuma os e-mails importantes que recebi hoje"
+                    },
+                    {
+                        "nome":  "Revisar meu código",
+                        "pedido":  "Revise o código que eu alterei hoje e aponte possíveis bugs"
+                    }
+                ],
+    "skin":  "auto",
+    "aniversarios":  [
+                         {
+                             "nome":  "Seu nome",
+                             "data":  "1990-01-31",
+                             "relacao":  "voce"
+                         }
+                     ],
+    "modelo_ajustes":  "sonnet",
+    "checkup_diario":  true,
+    "estilo":  "pixel",
+    "claudinho_na_ilha":  true
+}
