@@ -2373,7 +2373,7 @@ function Get-PcInfoText {
 
 $script:rotSlot = -1; $script:rotText = $null
 function Get-IdleRotation {
-    $slot = [int][math]::Floor(((Get-Date) - [DateTime]::Today).TotalSeconds / 6)   # troca a cada 6 s
+    $slot = [int][math]::Floor(((Get-Date) - [DateTime]::Today).TotalSeconds / 180)   # troca a cada 3 minutos
     if ($slot -ne $script:rotSlot -or -not $script:rotText) {
         $script:rotSlot = $slot
         $sec = Get-SecurityStatus

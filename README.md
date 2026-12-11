@@ -74,7 +74,7 @@ Uso do plano ─ api.anthropic.com/api/oauth/usage (token do Claude Code) ──
 
 **Ilha dinâmica (topo da tela, colada na borda, formato de notch)**
 - Compacta: mini-Claudinho, status, bolinha de segurança e anel com o % do limite de 5h. Alarga para caber o texto.
-- Quando ociosa, alterna a cada 6 s: clima (wttr.in) → dica de dev fullstack → notícia local (Google Notícias da sua cidade) → uso do PC (CPU/memória, programa mais pesado, disco livre, tempo ligado, bateria) → hora (avisos amarelos entram na rotação).
+- Quando ociosa, alterna a cada 3 minutos: clima (wttr.in) → dica de dev fullstack → notícia local (Google Notícias da sua cidade) → uso do PC (CPU/memória, programa mais pesado, disco livre, tempo ligado, bateria) → hora (avisos amarelos entram na rotação).
 - Passar o mouse expande: barras do limite de 5h e semanal (com renovação), segurança, CPU, memória, lembrete e lista de **não lidas**.
 - Avisos ao vivo (cresce até caber o texto todo): Claude terminou (com o começo da resposta), Claude precisa de você,
   notificações do Windows (app, título, texto), segurança, uso do plano, lembretes.
