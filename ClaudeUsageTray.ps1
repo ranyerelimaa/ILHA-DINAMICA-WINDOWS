@@ -179,6 +179,7 @@ $DefaultConfig = [ordered]@{
     ilha_dinamica           = $true
     claudinho_na_ilha       = $false
     ilha_notificacoes       = $true
+    ilha_noticias           = $true
     ilha_ignorar_apps       = @()
     rotinas = @(
         [ordered]@{ nome = 'Revisar meu código'; pedido = 'Revise o código que eu alterei hoje e aponte possíveis bugs' },
@@ -2305,20 +2306,89 @@ $DevTips = @(
     'Leia a mensagem de erro inteira antes de pesquisar', 'Antes de pedir ajuda, anote o que já tentou', 'Revise o próprio PR antes de pedir revisão',
     'Testes automatizados dão coragem para refatorar', 'Nomes claros valem mais que comentários', 'Travou no bug? Uma pausa de 5 min ajuda'
 )
+# ---- notícias locais (Google Notícias da sua cidade, a cada 30 min, sem travar a tela) ----
+$script:news = @(); $script:newsIdx = 0; $script:newsTask = $null; $script:locTask = $null; $script:newsNext = Get-Date; $script:newsCity = ''
+function New-Web { $w = New-Object Net.WebClient; $w.Encoding = [Text.Encoding]::UTF8; $w.Headers.Add('User-Agent', 'Mozilla/5.0'); return $w }
+function Update-NewsCache {
+    if (-not $script:cfg.ilha_noticias) { return }
+    if (-not $script:newsCity) {
+        if ($script:cfg.cidade_clima) { $script:newsCity = (([string]$script:cfg.cidade_clima) -split ',')[0].Trim() }
+        elseif ($script:locTask) {
+            if (-not $script:locTask.IsCompleted) { return }
+            if ($script:locTask.Status -eq 'RanToCompletion') { $script:newsCity = (([string]$script:locTask.Result) -split ',')[0].Trim() }
+            $script:locTask = $null
+            if (-not $script:newsCity) { $script:newsCity = 'Brasil' }
+            return
+        } else { try { $script:locTask = (New-Web).DownloadStringTaskAsync('https://wttr.in/?format=%l') } catch { $script:newsCity = 'Brasil' }; return }
+    }
+    if ($script:newsTask) {
+        if (-not $script:newsTask.IsCompleted -and ((Get-Date) - $script:newsStart).TotalSeconds -lt 25) { return }
+        if ($script:newsTask.Status -eq 'RanToCompletion') {
+            try {
+                [xml]$x = $script:newsTask.Result
+                $list = @($x.rss.channel.item | Select-Object -First 30 | ForEach-Object {
+                    $t = ([string]$_.title) -replace '\s+-\s+([^-]+)$', ' · $1'                     # "Título - Fonte" -> "Título · Fonte"
+                    if ($t.Length -gt 95) { $t = $t.Substring(0, 92); $t = $t.Substring(0, [math]::Max(40, $t.LastIndexOf(' '))) + '…' }
+                    $t } | Select-Object -Unique)
+                if ($list.Count) { $script:news = $list; $script:newsIdx = 0 }
+            } catch { }
+        }
+        $script:newsTask = $null; return
+    }
+    if ((Get-Date) -lt $script:newsNext) { return }
+    $script:newsNext = (Get-Date).AddMinutes(30)
+    $q = if ($script:newsCity -eq 'Brasil') { 'Brasil when:1d' } else { "`"$($script:newsCity)`" when:1d" }
+    try { $script:newsTask = (New-Web).DownloadStringTaskAsync('https://news.google.com/rss/search?q=' + [uri]::EscapeDataString($q) + '&hl=pt-BR&gl=BR&ceid=BR:pt-419'); $script:newsStart = Get-Date } catch { }
+}
+
+# ---- uso do PC (CPU, memória, programa mais pesado, disco, tempo ligado, bateria) ----
+$script:bootTime = try { (Get-CimInstance Win32_OperatingSystem).LastBootUpTime } catch { $null }
+$script:pcIdx = 0
+$ColIslPc = [System.Drawing.Color]::FromArgb(120, 220, 190)
+function Get-PcInfoText {
+    $opts = @('cpu', 'pesado', 'disco', 'ligado')
+    $ps = [System.Windows.Forms.SystemInformation]::PowerStatus
+    if ([string]$ps.BatteryChargeStatus -notmatch 'NoSystemBattery') { $opts += 'bateria' }
+    $k = $opts[$script:pcIdx % $opts.Count]; $script:pcIdx++
+    switch ($k) {
+        'cpu' { return "CPU $($script:cpu)% · memória $($script:ram)%" }
+        'pesado' {
+            $top = Get-Process -ErrorAction SilentlyContinue | Group-Object ProcessName | ForEach-Object { [pscustomobject]@{ n = $_.Name; ws = ($_.Group | Measure-Object WorkingSet64 -Sum).Sum } } | Sort-Object ws -Descending | Select-Object -First 1
+            if ($top) { return "Mais pesado agora: $($top.n) ($(([double]$top.ws / 1GB).ToString('0.0', $PtBR)) GB)" }
+            return "CPU $($script:cpu)% · memória $($script:ram)%"
+        }
+        'disco' { if ($script:sysStatus -and $script:sysStatus.disco_livre_gb) { return "Disco $($env:SystemDrive) $([math]::Round([double]$script:sysStatus.disco_livre_gb)) GB livres" } else { return "Memória em uso: $($script:ram)%" } }
+        'ligado' {
+            if (-not $script:bootTime) { return "CPU $($script:cpu)% · memória $($script:ram)%" }
+            $up = (Get-Date) - $script:bootTime
+            $t = if ($up.TotalDays -ge 1) { "$([int][math]::Floor($up.TotalDays)) dia(s) e $($up.Hours)h" } else { "$([int][math]::Floor($up.TotalHours))h$('{0:00}' -f $up.Minutes)" }
+            return "PC ligado há $t"
+        }
+        'bateria' {
+            $pct = [int]($ps.BatteryLifePercent * 100); $plug = if ([string]$ps.PowerLineStatus -eq 'Online') { ' · carregando' } else { '' }
+            return "Bateria $pct%$plug"
+        }
+    }
+}
+
 $script:rotSlot = -1; $script:rotText = $null
 function Get-IdleRotation {
-    $slot = [int][math]::Floor(((Get-Date) - [DateTime]::Today).TotalSeconds / 9)
+    $slot = [int][math]::Floor(((Get-Date) - [DateTime]::Today).TotalSeconds / 6)   # troca a cada 6 s
     if ($slot -ne $script:rotSlot -or -not $script:rotText) {
         $script:rotSlot = $slot
         $sec = Get-SecurityStatus
-        $kinds = if ($sec.level -eq 'warn') { @('aviso', 'clima', 'dica', 'hora', 'dica') } else { @('clima', 'dica', 'hora', 'dica') }
+        $kinds = @('clima', 'dica', 'noticia', 'pc', 'dica', 'hora', 'noticia', 'pc')
+        if ($sec.level -eq 'warn') { $kinds = @('aviso') + $kinds }
         $k = $kinds[$slot % $kinds.Count]
         if ($k -eq 'clima' -and -not $script:wx) { $k = 'hora' }
+        if ($k -eq 'noticia' -and $script:news.Count -eq 0) { $k = 'dica' }
         $script:rotText = switch ($k) {
-            'aviso' { @($sec.text, $ColIslWarn) }
-            'clima' { @("$($script:wx.temp)°C · $(([string]$script:wx.cond).ToLower())", $ColIslInfo) }
-            'hora'  { @((Get-Date).ToString("HH:mm · ddd, d 'de' MMM", $PtBR), $ColIslText) }
-            default { @("Dica: $(Pick-Phrase $DevTips)", $ColIslWarn) }
+            'aviso'   { @($sec.text, $ColIslWarn) }
+            'clima'   { @("$($script:wx.temp)°C · $(([string]$script:wx.cond).ToLower())", $ColIslInfo) }
+            'hora'    { @((Get-Date).ToString("HH:mm · ddd, d 'de' MMM", $PtBR), $ColIslText) }
+            'noticia' { $n = $script:news[$script:newsIdx % $script:news.Count]; $script:newsIdx++; @($n, [System.Drawing.Color]::FromArgb(225, 225, 232)) }
+            'pc'      { @((Get-PcInfoText), $ColIslPc) }
+            default   { @("Dica: $(Pick-Phrase $DevTips)", $ColIslWarn) }
         }
     }
     return $script:rotText
@@ -2488,7 +2558,7 @@ function Step-Island {
     if ($script:islTick % 60 -eq 0) { $script:cpu = [SysInfo]::Cpu(); $script:ram = [SysInfo]::Ram() }
     if ($script:islTick % 900 -eq 1) { Read-SysStatus }   # ~30 s
     if ($IslandOnly) { Update-IslandAnchor }
-    if ($script:islTick % 30 -eq 0) { Check-Notifications }
+    if ($script:islTick % 30 -eq 0) { Check-Notifications; Update-NewsCache }
     if ($script:islTick % 10 -eq 0) { Next-Notification }
 
     # a seta está em cima da ilha? (a ilha compacta não recebe o mouse, então olhamos a posição)
@@ -2794,6 +2864,7 @@ $miTasks  = Add-MenuItem $menu 'Avisar quando o Claude terminar' { $script:cfg.a
 $miDnd    = Add-MenuItem $menu 'Esconder em tela cheia' { $script:cfg.nao_perturbe_tela_cheia = -not $script:cfg.nao_perturbe_tela_cheia; Save-Config }
 $miIsland = Add-MenuItem $menu 'Ilha dinâmica no topo da tela' { $script:cfg.ilha_dinamica = -not $script:cfg.ilha_dinamica; Save-Config; if ($IslandOnly -and -not $script:cfg.ilha_dinamica) { Restart-Claudinho 'Ilha desligada: voltei a passear pela tela!' } }
 $miNotif  = Add-MenuItem $menu 'Notificações do Windows na ilha' { $script:cfg.ilha_notificacoes = -not $script:cfg.ilha_notificacoes; Save-Config }
+$miNews   = Add-MenuItem $menu 'Notícias locais na ilha' { $script:cfg.ilha_noticias = -not $script:cfg.ilha_noticias; Save-Config; if (-not $script:cfg.ilha_noticias) { $script:news = @() } else { $script:newsNext = Get-Date } }
 $miWalk   = Add-MenuItem $menu 'Claudinho passeando pela tela' {
     $script:cfg.claudinho_na_ilha = -not $script:cfg.claudinho_na_ilha; Save-Config
     Restart-Claudinho $(if ($script:cfg.claudinho_na_ilha) { 'Agora eu moro na ilha, lá em cima!' } else { 'Voltei a passear pela tela!' })
@@ -2858,6 +2929,7 @@ $menu.add_Opening({
     $miIsland.Checked = [bool]$script:cfg.ilha_dinamica
     $miWalk.Checked = -not $IslandOnly
     $miNotif.Checked = [bool]$script:cfg.ilha_notificacoes
+    $miNews.Checked = [bool]$script:cfg.ilha_noticias
     $sk = [string]$script:cfg.skin; if (-not $sk) { $sk = 'auto' }
     foreach ($k in @($script:skinItems.Keys)) { $script:skinItems[$k].Checked = ($k -eq $sk) }
     $miStyleAscii.Checked = $AsciiStyle; $miStylePixel.Checked = -not $AsciiStyle

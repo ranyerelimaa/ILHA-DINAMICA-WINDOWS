@@ -74,7 +74,7 @@ Uso do plano ─ api.anthropic.com/api/oauth/usage (token do Claude Code) ──
 
 **Ilha dinâmica (topo da tela, colada na borda, formato de notch)**
 - Compacta: mini-Claudinho, status, bolinha de segurança e anel com o % do limite de 5h. Alarga para caber o texto.
-- Quando ociosa, alterna a cada 9 s: clima (wttr.in) → dica de dev fullstack → hora → dica (avisos amarelos entram na rotação).
+- Quando ociosa, alterna a cada 6 s: clima (wttr.in) → dica de dev fullstack → notícia local (Google Notícias da sua cidade) → uso do PC (CPU/memória, programa mais pesado, disco livre, tempo ligado, bateria) → hora (avisos amarelos entram na rotação).
 - Passar o mouse expande: barras do limite de 5h e semanal (com renovação), segurança, CPU, memória, lembrete e lista de **não lidas**.
 - Avisos ao vivo (cresce até caber o texto todo): Claude terminou (com o começo da resposta), Claude precisa de você,
   notificações do Windows (app, título, texto), segurança, uso do plano, lembretes.
@@ -108,7 +108,8 @@ Uso do plano ─ api.anthropic.com/api/oauth/usage (token do Claude Code) ──
 | `skin` / `estilo` | `auto` / `pixel` | Skin por data ou fixa; `pixel` ou `ascii` |
 | `ilha_dinamica` / `claudinho_na_ilha` | `true` / `true` | Liga a ilha; Claudinho só na ilha |
 | `ilha_notificacoes` / `ilha_ignorar_apps` | `true` / `[]` | Notificações do Windows na ilha; apps silenciados |
-| `cidade_clima` | `""` | Cidade do clima (vazio = pela internet) |
+| `ilha_noticias` | `true` | Manchetes locais do dia na rotação da ilha |
+| `cidade_clima` | `""` | Cidade do clima e das notícias (vazio = detectada pela internet) |
 | `pausas_saudaveis`, `agua_min`, `alongar_min`, `vista_min` | `true`, 60, 90, 30 | Lembretes de saúde |
 | `pomodoro_foco_min` / `pomodoro_pausa_min` | 25 / 5 | Pomodoro |
 | `avisar_tarefas_claude` | `true` | Avisos de "terminou" / "precisa de você" |
@@ -121,7 +122,7 @@ Uso do plano ─ api.anthropic.com/api/oauth/usage (token do Claude Code) ──
 
 ## Privacidade
 
-- Tudo roda localmente. Usa a internet só para: uso do plano (Anthropic), clima (wttr.in, pelo IP) e perguntas ao Claude.
+- Tudo roda localmente. Usa a internet só para: uso do plano (Anthropic), clima (wttr.in, pelo IP), notícias (Google Notícias, pelo nome da cidade) e perguntas ao Claude.
 - O texto das notificações passa por `notificacoes.jsonl`, que é esvaziado logo após a leitura.
 - `events.jsonl` guarda até 500 caracteres do começo das respostas finais do Claude (para a ilha).
 - O vigia não guarda conversas: só procura os sinais de "respondendo" e o começo da última resposta.
