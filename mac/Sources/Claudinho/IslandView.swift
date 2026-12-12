@@ -530,6 +530,8 @@ struct WidgetArea: View {
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .padding(grid ? 10 : 0)
+        .padding(.top, brain.editing ? 20 : 0)   // espaço para os botões de edição não cobrirem o conteúdo
+        .padding(.horizontal, brain.editing && !grid ? 6 : 0)
         .background(grid ? RoundedRectangle(cornerRadius: 14).fill(Color.white.opacity(0.06)) : nil)
         .overlay(alignment: .topTrailing) { if brain.editing { editControls(id) } }
         .overlay(brain.editing ? RoundedRectangle(cornerRadius: 14).stroke(Theme.acc.opacity(0.6), style: StrokeStyle(lineWidth: 1, dash: [4, 3])) : nil)
@@ -550,7 +552,7 @@ struct WidgetArea: View {
             Button { brain.removeWidget(id) } label: { Image(systemName: "minus.circle.fill").foregroundColor(Theme.bad) }
         }
         .buttonStyle(.plain).font(.system(size: 15)).foregroundColor(Theme.muted)
-        .padding(4).background(Capsule().fill(Color.black.opacity(0.6))).offset(x: 6, y: -6)
+        .padding(3).background(Capsule().fill(Color.black.opacity(0.6))).padding(4)
     }
 
     var available: [(String, String, String)] {
