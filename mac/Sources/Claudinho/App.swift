@@ -26,6 +26,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         updateStatusItem()
         brain.start()
         Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in self?.updateStatusItem() }
+        // demonstração (usada no CI para tirar fotos da ilha)
+        if let demo = ProcessInfo.processInfo.environment["CLAUDINHO_DEMO"] {
+            UserDefaults.standard.set(true, forKey: "boasVindas")
+            brain.cfg.setWidgets(HoverWidget.allCases)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+                guard let b = self?.brain else { return }
+                switch demo {
+                case "expanded": b.pin(9999)
+                case "notif": b.say("Corrigi o bug do login e rodei os testes: 42 passaram. Também deixei um comentário explicando a mudança no arquivo auth.ts.",
+                                    mood: "dance", kind: "ok", sticky: true, title: "Pronto, chefe! O Claude terminou.")
+                default: break
+                }
+            }
+        }
         if !UserDefaults.standard.bool(forKey: "boasVindas") {
             UserDefaults.standard.set(true, forKey: "boasVindas")
             brain.say("Oi! Eu sou o Claudinho e agora moro no seu Mac. Passe a seta em cima de mim para ver os detalhes, dois cliques para conversar, ou ⌃⌥C. No menu da barra, ligue os avisos do Claude Code.",

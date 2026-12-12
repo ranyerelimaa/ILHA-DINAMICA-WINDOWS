@@ -710,6 +710,10 @@ struct NotchGeometry: Equatable {
         var g = NotchGeometry()
         g.screenFrame = s.frame
         g.menuBar = max(24, s.frame.maxY - s.visibleFrame.maxY)
+        if let fake = ProcessInfo.processInfo.environment["CLAUDINHO_NOTCH"], let x = fake.firstIndex(of: "x"),
+           let w = Double(fake[..<x]), let h = Double(fake[fake.index(after: x)...]) {
+            g.width = w; g.height = h; return g   // simula um notch (testes)
+        }
         if s.safeAreaInsets.top > 0, let l = s.auxiliaryTopLeftArea, let r = s.auxiliaryTopRightArea {
             g.height = s.safeAreaInsets.top
             g.width = s.frame.width - l.width - r.width
