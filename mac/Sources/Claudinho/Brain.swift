@@ -281,7 +281,7 @@ final class Brain: ObservableObject {
             let s = SecurityStatus.read()
             DispatchQueue.main.async {
                 self.security = s
-                if s.level == "alert" && self.lastSecLevel != "alert" {
+                if s.level == "alert" && self.lastSecLevel != "alert" && ProcessInfo.processInfo.environment["CLAUDINHO_DEMO"] == nil {
                     self.islandFlash("Alerta de segurança", s.text, kind: "alert", sticky: true, action: "security", mood: "surprise")
                 }
                 self.lastSecLevel = s.level

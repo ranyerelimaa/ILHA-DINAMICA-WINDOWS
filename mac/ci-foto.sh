@@ -5,7 +5,8 @@ NAME="$1"; ENVS="$2"
 APP=dist/Claudinho.app/Contents/MacOS/Claudinho
 env $ENVS "$APP" & PID=$!
 sleep 6
-W=$(system_profiler SPDisplaysDataType | awk '/Resolution/{print $2; exit}')
+W=$(osascript -e 'tell application "Finder" to get item 3 of (get bounds of window of desktop)' 2>/dev/null)
+echo "largura da tela: $W"
 screencapture -x -R$(( ${W:-1920} / 2 - 380 )),0,760,330 "foto-$NAME.png" || true
 kill $PID 2>/dev/null; sleep 1
 [ -f "foto-$NAME.png" ] || { echo "sem foto"; exit 0; }
