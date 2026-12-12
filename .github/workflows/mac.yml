@@ -70,6 +70,18 @@ jobs:
         if: contains(github.event.head_commit.message, '[fotos]')
         run: ./ci-foto.sh notch "CLAUDINHO_DEMO=expanded CLAUDINHO_NOTCH=200x32"
 
+      - name: Foto da ilha (sem-personagem)
+        working-directory: mac
+        continue-on-error: true
+        if: contains(github.event.head_commit.message, '[fotos]')
+        run: ./ci-foto.sh sem-personagem "CLAUDINHO_DEMO=expanded CLAUDINHO_SEM_PERSONAGEM=1"
+
+      - name: Foto da ilha (sem-personagem-fechada)
+        working-directory: mac
+        continue-on-error: true
+        if: contains(github.event.head_commit.message, '[fotos]')
+        run: ./ci-foto.sh sem-personagem-fechada "CLAUDINHO_DEMO=compact CLAUDINHO_SEM_PERSONAGEM=1"
+
       - name: Empacotar
         working-directory: mac/dist
         run: ditto -c -k --keepParent Claudinho.app Claudinho-mac.zip

@@ -2,6 +2,14 @@ import Foundation
 
 // Rodar comandos do sistema sem travar a tela.
 
+/// Relógio que continua rodando mesmo com um menu aberto (modo .common).
+@discardableResult
+func repeatEvery(_ secs: TimeInterval, _ block: @escaping () -> Void) -> Timer {
+    let t = Timer(timeInterval: secs, repeats: true) { _ in block() }
+    RunLoop.main.add(t, forMode: .common)
+    return t
+}
+
 enum Shell {
     /// Roda e espera (use fora da thread principal). Devolve (código de saída, saída padrão).
     @discardableResult
