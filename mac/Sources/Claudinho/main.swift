@@ -26,6 +26,25 @@ if let i = args.firstIndex(of: "--gerar-icone"), i + 1 < args.count {
     try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: args[i + 1]))
     exit(0)
 }
+if args.contains("--autoteste") {
+    // checagens rápidas sem abrir janela (usadas no GitHub Actions)
+    var falhas = 0
+    let f = DateFormatter(); f.dateFormat = "dd/MM HH:mm"
+    for frase in ["me lembra em 20 min de tirar o bolo", "me lembra às 15:30 de ligar pro banco", "dia 26 de dezembro provas, me lembre até eu dizer que fiz",
+                  "timer 10 minutos", "amanhã às 9h reunião", "me lembra de nada"] {
+        if let r = ReminderParser.parse(frase) {
+            print("lembrete: '\(frase)' -> \(f.string(from: r.quando)) | \(r.texto) | persistente=\(r.persistente)")
+        } else { print("lembrete: '\(frase)' -> (sem horário)") }
+    }
+    for mood in ["happy", "focus", "worried", "tired", "love", "surprise", "dance", "walk", "sit", "sitsleepy", "desk", "yawn", "think", "knock", "look"] {
+        for skin in ["", "natal", "ano-novo", "carnaval", "pascoa", "junina", "independencia", "criancas", "aniversario", "halloween"] {
+            for fr in 0..<8 where Mascot.build(mood, fr, skin: skin).isEmpty { print("ERRO: mascote vazio \(mood) \(skin)"); falhas += 1 }
+        }
+    }
+    print("páscoa 2027: \(Calendar2.easter(2027)) | skin hoje: '\(Calendar2.calendarSkin(Date()))'")
+    print("reset: \(formatReset(Date().addingTimeInterval(3 * 3600 + 120)))")
+    exit(falhas == 0 ? 0 : 1)
+}
 if args.contains("--instalar-hooks") {
     print(Hook.install())
     exit(0)

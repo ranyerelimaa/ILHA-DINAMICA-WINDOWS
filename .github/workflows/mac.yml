@@ -31,6 +31,21 @@ jobs:
             tail -40 build.log | awk '{printf "%s%%0A", $0}' | sed 's/^/::error title=Fim do log::/'
           fi
 
+      - name: Testar (sem abrir janela)
+        working-directory: mac
+        run: |
+          APP=dist/Claudinho.app/Contents/MacOS/Claudinho
+          $APP --autoteste | tee autoteste.txt
+          echo "::notice title=Autoteste::$(awk '{printf "%s%%0A", $0}' autoteste.txt)"
+          # hook: grava o evento no events.jsonl
+          echo '{"session_id":"t1","cwd":"/tmp/projeto","last_assistant_message":"**Pronto!** Corrigi o bug."}' | $APP --hook stop
+          tail -1 "$HOME/Library/Application Support/Claudinho/events.jsonl"
+          # abre o app de verdade por 15 s e confere se não caiu
+          $APP & PID=$!
+          sleep 15
+          if kill -0 $PID 2>/dev/null; then echo "App rodando há 15 s"; kill $PID; else echo "::error::O app fechou sozinho"; exit 1; fi
+          echo "::notice title=Log do app::$(awk '{printf "%s%%0A", $0}' "$HOME/Library/Application Support/Claudinho/log.txt")"
+
       - name: Empacotar
         working-directory: mac/dist
         run: ditto -c -k --keepParent Claudinho.app Claudinho-mac.zip
