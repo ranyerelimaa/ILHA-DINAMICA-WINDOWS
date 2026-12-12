@@ -1,0 +1,176 @@
+import Foundation
+
+// Pastas, log, configuração (config.json) e estado (state.json).
+
+enum Paths {
+    static let home = FileManager.default.homeDirectoryForCurrentUser
+    static let dataDir: URL = {
+        let u = home.appendingPathComponent("Library/Application Support/Claudinho", isDirectory: true)
+        try? FileManager.default.createDirectory(at: u, withIntermediateDirectories: true)
+        return u
+    }()
+    static func file(_ name: String) -> URL { dataDir.appendingPathComponent(name) }
+    static let config = file("config.json")
+    static let state = file("state.json")
+    static let events = file("events.jsonl")
+    static let cache = file("last-usage.json")
+    static let log = file("log.txt")
+    static let report = file("relatorio-checkup.html")
+    static let checkupMemory = file("checkup-memoria.json")
+    static let claudeSettings = home.appendingPathComponent(".claude/settings.json")
+    static let claudeCredsFile = home.appendingPathComponent(".claude/.credentials.json")
+}
+
+enum Log {
+    private static var last = ""
+    static func write(_ msg: String) {
+        if msg == last { return }
+        last = msg
+        let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd HH:mm:ss"
+        let line = "\(f.string(from: Date()))  \(msg)\n"
+        let url = Paths.log
+        if let attrs = try? FileManager.default.attributesOfItem(atPath: url.path), let size = attrs[.size] as? Int, size > 200_000 {
+            try? FileManager.default.removeItem(at: url)
+        }
+        if let h = try? FileHandle(forWritingTo: url) {
+            h.seekToEndOfFile(); h.write(line.data(using: .utf8)!); try? h.close()
+        } else {
+            try? line.data(using: .utf8)?.write(to: url)
+        }
+    }
+}
+
+func writeJSON(_ obj: Any, to url: URL) {
+    if let d = try? JSONSerialization.data(withJSONObject: obj, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]) {
+        try? d.write(to: url, options: .atomic)
+    }
+}
+func readJSON(_ url: URL) -> Any? {
+    guard let d = try? Data(contentsOf: url) else { return nil }
+    return try? JSONSerialization.jsonObject(with: d)
+}
+
+/// Widgets que podem aparecer na ilha quando você passa a seta por cima.
+enum HoverWidget: String, CaseIterable {
+    case uso, sistema, calendario, lembretes, musica, bateria, clima, relogios, pomodoro, noticias, naoLidas = "nao_lidas"
+
+    var title: String {
+        switch self {
+        case .uso: return "Uso do Claude (5h e semanal)"
+        case .sistema: return "Segurança, CPU e memória"
+        case .calendario: return "Calendário (próximos eventos)"
+        case .lembretes: return "Lembretes (app Lembretes + Claudinho)"
+        case .musica: return "Música tocando (Música/Spotify)"
+        case .bateria: return "Bateria"
+        case .clima: return "Clima"
+        case .relogios: return "Relógio mundial"
+        case .pomodoro: return "Foco (pomodoro)"
+        case .noticias: return "Notícias locais"
+        case .naoLidas: return "Avisos não lidos"
+        }
+    }
+    static let defaults: [HoverWidget] = [.uso, .sistema, .calendario, .lembretes, .musica, .naoLidas]
+}
+
+final class Config {
+    private(set) var dict: [String: Any] = [:]
+
+    static let defaults: [String: Any] = [
+        "modelo": "haiku",
+        "skin": "auto",
+        "cidade_clima": "",
+        "pausas_saudaveis": true,
+        "agua_min": 60, "alongar_min": 90, "vista_min": 30,
+        "nao_perturbe_tela_cheia": true,
+        "avisar_tarefas_claude": true,
+        "pomodoro_foco_min": 25, "pomodoro_pausa_min": 5,
+        "aniversarios": [Any](),
+        "checkup_diario": true,
+        "ilha_dinamica": true,
+        "ilha_noticias": true,
+        "ilha_texto_compacto": true,
+        "ilha_widgets": HoverWidget.defaults.map { $0.rawValue },
+        "relogios": [["nome": "Lisboa", "fuso": "Europe/Lisbon"], ["nome": "Nova York", "fuso": "America/New_York"]],
+        "contador_na_barra": true,
+        "rotinas": [
+            ["nome": "Revisar meu código", "pedido": "Revise o código que eu alterei hoje e aponte possíveis bugs"],
+            ["nome": "Planejar meu dia", "pedido": "Me ajude a organizar as tarefas de hoje por prioridade"],
+            ["nome": "Resumo dos e-mails de hoje", "pedido": "Resuma os e-mails importantes que recebi hoje"],
+        ],
+    ]
+
+    init() { load() }
+
+    func load() {
+        var d = (readJSON(Paths.config) as? [String: Any]) ?? [:]
+        if d.isEmpty && FileManager.default.fileExists(atPath: Paths.config.path) {
+            Log.write("config.json inválido, usando o padrão")
+        }
+        var changed = d.isEmpty
+        for (k, v) in Config.defaults where d[k] == nil { d[k] = v; changed = true }
+        dict = d
+        if changed { save() }
+    }
+    func save() { writeJSON(dict, to: Paths.config) }
+
+    func bool(_ k: String) -> Bool { (dict[k] as? Bool) ?? (Config.defaults[k] as? Bool) ?? false }
+    func int(_ k: String) -> Int {
+        if let i = dict[k] as? Int { return i }
+        if let s = dict[k] as? String, let i = Int(s) { return i }
+        return (Config.defaults[k] as? Int) ?? 0
+    }
+    func string(_ k: String, _ def: String = "") -> String { (dict[k] as? String) ?? def }
+    func dictList(_ k: String) -> [[String: Any]] { (dict[k] as? [[String: Any]]) ?? [] }
+    func stringList(_ k: String) -> [String] { (dict[k] as? [String]) ?? [] }
+    func set(_ k: String, _ v: Any) { dict[k] = v; save() }
+    func toggle(_ k: String) { set(k, !bool(k)) }
+
+    var widgets: [HoverWidget] { stringList("ilha_widgets").compactMap { HoverWidget(rawValue: $0) } }
+    func setWidgets(_ w: [HoverWidget]) { set("ilha_widgets", w.map { $0.rawValue }) }
+}
+
+struct Reminder {
+    var id: String
+    var quando: Date
+    var inicio: Date
+    var texto: String
+    var persistente: Bool
+}
+
+final class AppState {
+    var reminders: [Reminder] = []
+    var lastMorning = ""
+    var lastCheckup = ""
+
+    private static let iso: ISO8601DateFormatter = { let f = ISO8601DateFormatter(); f.formatOptions = [.withInternetDateTime]; return f }()
+
+    init() { load() }
+
+    func load() {
+        guard let s = readJSON(Paths.state) as? [String: Any] else { return }
+        lastMorning = (s["ultimo_bom_dia"] as? String) ?? ""
+        lastCheckup = (s["ultimo_checkup"] as? String) ?? ""
+        for r in (s["lembretes"] as? [[String: Any]]) ?? [] {
+            guard let qs = r["quando"] as? String, var q = AppState.iso.date(from: qs) else { continue }
+            let ini = (r["inicio"] as? String).flatMap { AppState.iso.date(from: $0) } ?? q
+            let pers = (r["persistente"] as? Bool) ?? false
+            if pers && ini <= Date() { q = Date().addingTimeInterval(20) }   // Mac ligou de novo: lembra logo
+            reminders.append(Reminder(id: (r["id"] as? String) ?? shortId(), quando: q, inicio: ini,
+                                      texto: (r["texto"] as? String) ?? "", persistente: pers))
+        }
+    }
+
+    func save() {
+        let list = reminders.sorted { $0.quando < $1.quando }.map { r -> [String: Any] in
+            ["id": r.id, "quando": AppState.iso.string(from: r.quando), "inicio": AppState.iso.string(from: r.inicio),
+             "texto": r.texto, "persistente": r.persistente]
+        }
+        writeJSON(["ultimo_bom_dia": lastMorning, "ultimo_checkup": lastCheckup, "lembretes": list], to: Paths.state)
+    }
+}
+
+func shortId() -> String { String(UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(8)).lowercased() }
+
+func todayString() -> String { let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"; return f.string(from: Date()) }
+
+let ptBR = Locale(identifier: "pt_BR")

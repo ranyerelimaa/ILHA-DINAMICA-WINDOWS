@@ -1,0 +1,41 @@
+name: Claudinho para Mac
+
+on:
+  push:
+    paths: ["mac/**", ".github/workflows/mac.yml"]
+  pull_request:
+    paths: ["mac/**", ".github/workflows/mac.yml"]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Compilar (Apple Silicon + Intel)
+        working-directory: mac
+        run: |
+          set -o pipefail
+          ARCHS="arm64 x86_64" ./build.sh 2>&1 | tee build.log
+
+      - name: Mostrar erros de compilação
+        if: failure()
+        working-directory: mac
+        run: |
+          grep -E ": (error|warning: unre)" build.log | sed -E 's#^.*/mac/##' | sort -u | head -60 > errors.txt || true
+          if [ -s errors.txt ]; then
+            msg=$(awk '{printf "%s%%0A", $0}' errors.txt)
+            echo "::error title=Erros de compilação::${msg}"
+          else
+            tail -40 build.log | awk '{printf "%s%%0A", $0}' | sed 's/^/::error title=Fim do log::/'
+          fi
+
+      - name: Empacotar
+        working-directory: mac/dist
+        run: ditto -c -k --keepParent Claudinho.app Claudinho-mac.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Claudinho-mac
+          path: mac/dist/Claudinho-mac.zip

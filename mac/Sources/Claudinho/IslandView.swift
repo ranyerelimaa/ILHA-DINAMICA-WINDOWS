@@ -1,0 +1,378 @@
+import SwiftUI
+import UniformTypeIdentifiers
+
+// Desenho da ilha dinâmica em SwiftUI: compacta (em volta do notch), aberta (widgets) e avisos.
+
+/// Formato de notch: topo reto colado na borda da tela, cantinhos de cima curvados para fora e base arredondada.
+struct NotchShape: Shape {
+    var flare: CGFloat = 8
+    var radius: CGFloat
+    var animatableData: CGFloat { get { radius } set { radius = newValue } }
+
+    func path(in rect: CGRect) -> Path {
+        let w = rect.width, h = rect.height, f = flare
+        let r = min(radius, (h - 1) / 2, (w - 2 * f) / 2)
+        var p = Path()
+        p.move(to: CGPoint(x: 0, y: 0))
+        p.addQuadCurve(to: CGPoint(x: f, y: f), control: CGPoint(x: f, y: 0))
+        p.addLine(to: CGPoint(x: f, y: h - r))
+        p.addQuadCurve(to: CGPoint(x: f + r, y: h), control: CGPoint(x: f, y: h))
+        p.addLine(to: CGPoint(x: w - f - r, y: h))
+        p.addQuadCurve(to: CGPoint(x: w - f, y: h - r), control: CGPoint(x: w - f, y: h))
+        p.addLine(to: CGPoint(x: w - f, y: f))
+        p.addQuadCurve(to: CGPoint(x: w, y: 0), control: CGPoint(x: w - f, y: 0))
+        p.closeSubpath()
+        return p
+    }
+}
+
+struct PixelMascot: View {
+    let mood: String
+    let frame: Int
+    let skin: String
+    let size: CGFloat
+    var body: some View {
+        Image(nsImage: Mascot.image(mood, frame, skin: skin))
+            .interpolation(.none).resizable().frame(width: size, height: size)
+    }
+}
+
+struct Ring: View {
+    let pct: Int?
+    let color: Color
+    let size: CGFloat
+    let line: CGFloat
+    var body: some View {
+        ZStack {
+            Circle().stroke(Theme.track, lineWidth: line)
+            if let p = pct {
+                Circle().trim(from: 0, to: CGFloat(max(2, min(100, p))) / 100)
+                    .stroke(color, style: StrokeStyle(lineWidth: line, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+            }
+        }.frame(width: size, height: size)
+    }
+}
+
+struct IslandSizeKey: PreferenceKey {
+    static var defaultValue: CGSize = .zero
+    static func reduce(value: inout CGSize, nextValue: () -> CGSize) { value = nextValue() }
+}
+
+/// guarda o tamanho atual da ilha (para a janela saber onde a seta está)
+final class IslandGeometry { var size = CGSize(width: 260, height: 32) }
+
+struct IslandRoot: View {
+    @ObservedObject var brain: Brain
+    let geo: IslandGeometry
+    let onDoubleClick: () -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            IslandBody(brain: brain)
+                .background(GeometryReader { g in Color.clear.preference(key: IslandSizeKey.self, value: g.size) })
+                .onPreferenceChange(IslandSizeKey.self) { geo.size = $0 }
+                .offset(x: brain.shake)
+                .contentShape(Rectangle())
+                .gesture(TapGesture(count: 2).onEnded { onDoubleClick() }
+                    .exclusively(before: TapGesture().onEnded { brain.clickIsland(option: NSEvent.modifierFlags.contains(.option)) }))
+                .onDrop(of: [UTType.fileURL], isTargeted: nil) { providers in
+                    guard let p = providers.first else { return false }
+                    _ = p.loadObject(ofClass: URL.self) { url, _ in
+                        if let url = url { DispatchQueue.main.async { brain.summarizeFile(url) } }
+                    }
+                    return true
+                }
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+}
+
+struct IslandBody: View {
+    @ObservedObject var brain: Brain
+
+    var notch: NotchGeometry { brain.notch }
+    var topPad: CGFloat { notch.hasNotch ? notch.height + 4 : 10 }
+    var icoMood: String { !brain.working.isEmpty ? "desk" : (["tired", "exhausted"].contains(brain.mood) ? "yawn" : "happy") }
+
+    var body: some View {
+        content
+            .padding(.horizontal, 8)   // espaço das curvinhas do topo
+            .background(NotchShape(radius: brain.mode == .compact ? (notch.hasNotch ? 12 : 16) : 26).fill(Theme.island))
+            .animation(.spring(response: 0.38, dampingFraction: 0.8), value: brain.mode)
+    }
+
+    @ViewBuilder var content: some View {
+        switch brain.mode {
+        case .compact: compact.transition(.opacity)
+        case .expanded: expanded.transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top)))
+        case .notif: notif.transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top)))
+        }
+    }
+
+    // ---------- compacta ----------
+    var pctText: some View {
+        Text(brain.five.map { "\($0)%" } ?? "--").font(.system(size: 12, weight: .semibold)).foregroundColor(Theme.usage(brain.five))
+    }
+
+    @ViewBuilder var compact: some View {
+        let st = brain.statusText()
+        let showText = brain.cfg.bool("ilha_texto_compacto") || !notch.hasNotch
+        if notch.hasNotch {
+            VStack(spacing: 0) {
+                HStack(spacing: 0) {
+                    HStack(spacing: 6) {
+                        PixelMascot(mood: icoMood, frame: brain.tick / 3, skin: brain.skin, size: 20)
+                        if !brain.unread.isEmpty { unreadBadge }
+                        Spacer(minLength: 0)
+                    }.frame(width: 74)
+                    Color.clear.frame(width: notch.width, height: 1)
+                    HStack(spacing: 5) {
+                        Spacer(minLength: 0)
+                        Circle().fill(Theme.level(brain.securityShown.0)).frame(width: 6, height: 6)
+                        pctText
+                        Ring(pct: brain.five, color: Theme.usage(brain.five), size: 16, line: 2.5)
+                    }.frame(width: 74)
+                }
+                .padding(.horizontal, 6)
+                .frame(height: notch.height)
+                if showText {
+                    Text(st.0).font(.system(size: 12, weight: .semibold)).foregroundColor(st.1)
+                        .lineLimit(1).truncationMode(.tail).frame(maxWidth: 560).fixedSize()
+                        .padding(.horizontal, 14).padding(.bottom, 7).padding(.top, 1)
+                }
+            }
+        } else {
+            HStack(spacing: 8) {
+                PixelMascot(mood: icoMood, frame: brain.tick / 3, skin: brain.skin, size: 22)
+                Text(st.0).font(.system(size: 12, weight: .semibold)).foregroundColor(st.1).lineLimit(1).fixedSize()
+                Spacer(minLength: 14)
+                if !brain.unread.isEmpty { unreadBadge }
+                Circle().fill(Theme.level(brain.securityShown.0)).frame(width: 6, height: 6)
+                pctText
+                Ring(pct: brain.five, color: Theme.usage(brain.five), size: 18, line: 3)
+            }
+            .padding(.horizontal, 12)
+            .frame(minWidth: 250, maxWidth: 620, minHeight: max(30, notch.menuBar + 4))
+        }
+    }
+
+    var unreadBadge: some View {
+        Text(brain.unread.count > 9 ? "9+" : "\(brain.unread.count)").font(.system(size: 10, weight: .bold)).foregroundColor(.white)
+            .frame(width: 17, height: 17).background(Circle().fill(Theme.info))
+    }
+
+    // ---------- aberta (passar a seta) ----------
+    var expandedWidth: CGFloat { max(470, notch.width + 160) }
+
+    var expanded: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .center, spacing: 12) {
+                PixelMascot(mood: icoMood, frame: brain.tick / 3, skin: brain.skin, size: 38)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Claudinho").font(.system(size: 14, weight: .semibold)).foregroundColor(Theme.text)
+                    let st = brain.statusText()
+                    Text(brain.working.isEmpty && !brain.hoverPhrase.isEmpty ? brain.hoverPhrase : st.0)
+                        .font(.system(size: 11.5)).foregroundColor(brain.working.isEmpty ? Theme.muted : st.1).lineLimit(1)
+                }
+                Spacer()
+                ZStack {
+                    Ring(pct: brain.five, color: Theme.usage(brain.five), size: 44, line: 5)
+                    Text(brain.five.map { "\($0)%" } ?? "--").font(.system(size: 12, weight: .semibold)).foregroundColor(Theme.text)
+                }
+            }
+            ForEach(brain.cfg.widgets, id: \.self) { w in
+                WidgetView(brain: brain, widget: w)
+            }
+        }
+        .padding(.top, topPad).padding(.horizontal, 16).padding(.bottom, 16)
+        .frame(width: expandedWidth, alignment: .leading)
+    }
+
+    // ---------- aviso ----------
+    var notif: some View {
+        let fl = brain.flash ?? Flash(title: "")
+        let hf: DateFormatter = { let f = DateFormatter(); f.dateFormat = "HH:mm"; return f }()
+        return HStack(alignment: .top, spacing: 12) {
+            if fl.claudinho {
+                PixelMascot(mood: fl.mood, frame: brain.tick / 2, skin: brain.skin, size: 38)
+            } else {
+                Text(String(fl.app.prefix(1)).uppercased()).font(.system(size: 15, weight: .semibold)).foregroundColor(.white)
+                    .frame(width: 38, height: 38).background(Circle().fill(fl.kind == "alert" ? Theme.bad : Theme.acc))
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    Text(fl.app).font(.system(size: 11)).foregroundColor(Theme.muted)
+                    Spacer()
+                    Text(hf.string(from: fl.at)).font(.system(size: 11)).foregroundColor(Theme.muted)
+                    if fl.kind != "info" {
+                        Circle().fill(Theme.kind(fl.kind)).frame(width: 8, height: 8)
+                            .opacity(0.55 + 0.45 * abs(sin(Double(brain.tick) / 3)))
+                    }
+                }
+                Text(fl.title).font(.system(size: 14, weight: .semibold)).foregroundColor(Theme.text)
+                    .fixedSize(horizontal: false, vertical: true)
+                if !fl.sub.isEmpty {
+                    Text(fl.sub).font(.system(size: 12.5)).foregroundColor(Color(white: 0.82))
+                        .lineLimit(24).fixedSize(horizontal: false, vertical: true)
+                }
+                if !fl.hint.isEmpty {
+                    Text(fl.hint).font(.system(size: 10.5)).foregroundColor(Theme.muted).padding(.top, 2)
+                }
+            }
+        }
+        .padding(.top, topPad).padding(.horizontal, 16).padding(.bottom, 14)
+        .frame(width: expandedWidth, alignment: .leading)
+    }
+}
+
+// ================= Widgets da ilha aberta =================
+
+struct WidgetView: View {
+    @ObservedObject var brain: Brain
+    let widget: HoverWidget
+
+    func header(_ t: String) -> some View {
+        Text(t.uppercased()).font(.system(size: 9.5, weight: .semibold)).tracking(0.6).foregroundColor(Theme.muted)
+    }
+    func line(_ dot: Color, _ a: String, _ b: String) -> some View {
+        HStack(spacing: 7) {
+            Circle().fill(dot).frame(width: 6, height: 6)
+            if !a.isEmpty { Text(a).font(.system(size: 11.5, weight: .semibold)).foregroundColor(Theme.text) }
+            Text(b).font(.system(size: 11.5)).foregroundColor(Color(white: 0.85)).lineLimit(1).truncationMode(.tail)
+        }
+    }
+    func bar(_ label: String, _ pct: Int?, _ right: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(label).font(.system(size: 11)).foregroundColor(Theme.muted)
+                Spacer()
+                Text(right).font(.system(size: 11)).foregroundColor(Theme.text)
+            }
+            GeometryReader { g in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Theme.track)
+                    if let p = pct, p > 0 { Capsule().fill(Theme.usage(p)).frame(width: max(5, g.size.width * CGFloat(min(100, p)) / 100)) }
+                }
+            }.frame(height: 5)
+        }
+    }
+    func chip(_ t: String, _ c: Color) -> some View {
+        HStack(spacing: 6) {
+            Circle().fill(c).frame(width: 6, height: 6)
+            Text(t.count > 34 ? String(t.prefix(33)) + "…" : t).font(.system(size: 11)).foregroundColor(Theme.text).lineLimit(1)
+        }.padding(.horizontal, 9).padding(.vertical, 4).background(Capsule().fill(Theme.chip))
+    }
+    func iconButton(_ name: String, _ act: @escaping () -> Void) -> some View {
+        Button(action: act) { Image(systemName: name).font(.system(size: 12, weight: .semibold)).foregroundColor(Theme.text).frame(width: 22, height: 18) }
+            .buttonStyle(.plain)
+    }
+
+    var body: some View {
+        let _ = brain.widgetsVersion
+        switch widget {
+        case .uso:
+            VStack(spacing: 8) {
+                bar("Limite de 5h", brain.five, brain.five.map { "\($0)%  ·  renova \(formatReset(brain.fiveReset))" } ?? (brain.usageNote.isEmpty ? "sem dados" : brain.usageNote))
+                bar("Semanal", brain.week, brain.week.map { "\($0)%  ·  renova \(formatReset(brain.weekReset))" } ?? "sem dados")
+            }
+        case .sistema:
+            HStack(spacing: 6) {
+                let s = brain.securityShown
+                chip(s.1, Theme.level(s.0))
+                chip("CPU \(brain.cpu)%", brain.cpu >= 85 ? Theme.hot : Theme.info)
+                chip("Memória \(brain.ram)%", brain.ram >= 90 ? Theme.hot : Theme.info)
+            }
+        case .calendario:
+            VStack(alignment: .leading, spacing: 5) {
+                header("Calendário")
+                if brain.agenda.calendarDenied { Text("Libere em Ajustes do Sistema > Privacidade > Calendários").font(.system(size: 11)).foregroundColor(Theme.muted) }
+                else if brain.agenda.events.isEmpty { Text("Nada na agenda hoje e amanhã").font(.system(size: 11.5)).foregroundColor(Theme.muted) }
+                ForEach(Array(brain.agenda.events.prefix(3).enumerated()), id: \.offset) { _, e in line(Color(nsColor: e.color), e.time, e.title) }
+            }
+        case .lembretes:
+            VStack(alignment: .leading, spacing: 5) {
+                header("Lembretes")
+                let mine = brain.state.reminders.sorted { $0.quando < $1.quando }.prefix(2)
+                ForEach(Array(mine.enumerated()), id: \.offset) { _, r in line(Theme.warn, ReminderParser.formatWhen(r.persistente ? r.inicio : r.quando), r.texto) }
+                ForEach(Array(brain.agenda.reminders.prefix(3).enumerated()), id: \.offset) { _, r in line(Color(nsColor: r.color), r.time, r.title) }
+                if mine.isEmpty && brain.agenda.reminders.isEmpty {
+                    Text(brain.agenda.remindersDenied ? "Libere em Ajustes do Sistema > Privacidade > Lembretes" : "Nenhum lembrete pendente")
+                        .font(.system(size: 11.5)).foregroundColor(Theme.muted)
+                }
+            }
+        case .musica:
+            HStack(spacing: 8) {
+                Image(systemName: "music.note").foregroundColor(Theme.acc)
+                if let np = brain.nowPlaying {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(np.title).font(.system(size: 12, weight: .semibold)).foregroundColor(Theme.text).lineLimit(1)
+                        Text("\(np.artist) · \(np.app)").font(.system(size: 11)).foregroundColor(Theme.muted).lineLimit(1)
+                    }
+                    Spacer()
+                    iconButton("backward.fill") { Music.command("previous track", app: np.app) }
+                    iconButton(np.playing ? "pause.fill" : "play.fill") { Music.command("playpause", app: np.app) }
+                    iconButton("forward.fill") { Music.command("next track", app: np.app) }
+                } else {
+                    Text("Nada tocando no Música ou no Spotify").font(.system(size: 11.5)).foregroundColor(Theme.muted)
+                    Spacer()
+                }
+            }
+        case .bateria:
+            if let b = brain.battery {
+                bar("Bateria" + (b.charging ? " · carregando" : (b.plugged ? " · na tomada" : "")), b.percent, "\(b.percent)%")
+            }
+        case .clima:
+            HStack(spacing: 8) {
+                Image(systemName: "cloud.sun.fill").foregroundColor(Theme.info)
+                if let w = brain.feeds.weather {
+                    Text("\(w.temp)°C").font(.system(size: 13, weight: .semibold)).foregroundColor(Theme.text)
+                    Text(w.cond).font(.system(size: 11.5)).foregroundColor(Theme.muted).lineLimit(1)
+                } else { Text("Buscando o clima...").font(.system(size: 11.5)).foregroundColor(Theme.muted) }
+                Spacer()
+            }
+        case .relogios:
+            HStack(spacing: 14) {
+                ForEach(Array(brain.cfg.dictList("relogios").prefix(4).enumerated()), id: \.offset) { _, c in
+                    let tz = TimeZone(identifier: (c["fuso"] as? String) ?? "") ?? .current
+                    let f: DateFormatter = { let f = DateFormatter(); f.timeZone = tz; f.dateFormat = "HH:mm"; return f }()
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text((c["nome"] as? String) ?? tz.identifier).font(.system(size: 10.5)).foregroundColor(Theme.muted)
+                        Text(f.string(from: Date())).font(.system(size: 14, weight: .semibold)).foregroundColor(Theme.text)
+                    }
+                }
+                Spacer()
+            }
+        case .pomodoro:
+            HStack {
+                Image(systemName: "timer").foregroundColor(Theme.info)
+                switch brain.pomo.phase {
+                case "focus": Text("Foco · faltam \(Int(ceil(brain.pomo.until.timeIntervalSinceNow / 60))) min").font(.system(size: 12)).foregroundColor(Theme.text)
+                case "break": Text("Pausa · faltam \(Int(ceil(brain.pomo.until.timeIntervalSinceNow / 60))) min").font(.system(size: 12)).foregroundColor(Theme.text)
+                default: Text("Foco de \(brain.cfg.int("pomodoro_foco_min")) min").font(.system(size: 12)).foregroundColor(Theme.muted)
+                }
+                Spacer()
+                Button(brain.pomo.phase == "focus" || brain.pomo.phase == "break" ? "Parar" : "Começar") {
+                    if brain.pomo.phase == "focus" || brain.pomo.phase == "break" { brain.stopPomodoro() } else { brain.startPomodoro() }
+                }.buttonStyle(.plain).font(.system(size: 11.5, weight: .semibold)).foregroundColor(Theme.acc)
+            }
+        case .noticias:
+            VStack(alignment: .leading, spacing: 4) {
+                header("Notícias")
+                if brain.feeds.news.isEmpty { Text("Carregando notícias...").font(.system(size: 11.5)).foregroundColor(Theme.muted) }
+                ForEach(Array(brain.feeds.news.prefix(2).enumerated()), id: \.offset) { _, n in line(Theme.muted, "", n) }
+            }
+        case .naoLidas:
+            if !brain.unread.isEmpty {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(brain.unread.count == 1 ? "Não lido" : "Não lidos (\(brain.unread.count))").font(.system(size: 11.5, weight: .semibold)).foregroundColor(Theme.info)
+                    let hf: DateFormatter = { let f = DateFormatter(); f.dateFormat = "HH:mm"; return f }()
+                    ForEach(Array(brain.unread.suffix(5).reversed().enumerated()), id: \.offset) { _, u in
+                        line(Theme.info, hf.string(from: u.at), "\(u.app): \(u.title)" + (u.sub.isEmpty ? "" : " — \(u.sub)"))
+                    }
+                }
+            }
+        }
+    }
+}

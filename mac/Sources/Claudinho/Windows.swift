@@ -1,0 +1,175 @@
+import AppKit
+import SwiftUI
+import Carbon.HIToolbox
+
+// Janelas: a ilha (painel transparente no topo, por cima da barra de menus) e a caixinha de conversa.
+
+final class IslandPanel: NSPanel {
+    override var canBecomeKey: Bool { false }
+    override var canBecomeMain: Bool { false }
+}
+
+final class IslandHostingView<V: View>: NSHostingView<V> {
+    var contextMenu: NSMenu?
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func rightMouseDown(with event: NSEvent) {
+        if let m = contextMenu { NSMenu.popUpContextMenu(m, with: event, for: self) }
+    }
+}
+
+final class IslandController {
+    let brain: Brain
+    let panel: IslandPanel
+    let geo = IslandGeometry()
+    private let host: IslandHostingView<IslandRoot>
+    private var timer: Timer?
+    static let maxW: CGFloat = 760
+
+    init(brain: Brain, menu: NSMenu, onDoubleClick: @escaping () -> Void) {
+        self.brain = brain
+        panel = IslandPanel(contentRect: NSRect(x: 0, y: 0, width: 600, height: 400),
+                            styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = false
+        panel.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.mainMenuWindow)) + 3)
+        panel.isMovable = false
+        panel.hidesOnDeactivate = false
+        panel.ignoresMouseEvents = true
+        host = IslandHostingView(rootView: IslandRoot(brain: brain, geo: geo, onDoubleClick: onDoubleClick))
+        host.contextMenu = menu
+        panel.contentView = host
+        applySpaces()
+        place()
+        NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.brain.notch = NotchGeometry.current(); self?.place()
+        }
+        timer = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in self?.trackMouse() }
+    }
+
+    /// Esconder em tela cheia: sem "fullScreenAuxiliary" o macOS não mostra a ilha nos apps em tela cheia.
+    func applySpaces() {
+        var b: NSWindow.CollectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
+        if !brain.cfg.bool("nao_perturbe_tela_cheia") { b.insert(.fullScreenAuxiliary) }
+        panel.collectionBehavior = b
+    }
+
+    func place() {
+        guard let s = NotchGeometry.screen() else { return }
+        let h = min(s.frame.height * 0.75, 720)
+        panel.setFrame(NSRect(x: s.frame.midX - IslandController.maxW / 2, y: s.frame.maxY - h, width: IslandController.maxW, height: h), display: true)
+    }
+
+    func setVisible(_ on: Bool) { if on { panel.orderFrontRegardless() } else { panel.orderOut(nil) } }
+
+    /// a seta está em cima da ilha? (o resto do painel deixa os cliques passarem)
+    private func trackMouse() {
+        guard panel.isVisible else { return }
+        let m = NSEvent.mouseLocation
+        let f = panel.frame
+        let sz = geo.size
+        let rect = NSRect(x: f.midX - sz.width / 2 + brain.shake, y: f.maxY - sz.height, width: sz.width, height: sz.height)
+        let over = rect.contains(m)
+        if panel.ignoresMouseEvents == over { panel.ignoresMouseEvents = !over }
+        brain.setPointerOver(over)
+    }
+}
+
+// ================= Caixinha de conversa =================
+
+final class InputPanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+}
+
+final class InputModel: ObservableObject {
+    @Published var text = ""
+}
+
+struct InputView: View {
+    @ObservedObject var model: InputModel
+    let submit: (String) -> Void
+    let cancel: () -> Void
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Fale comigo! (Enter envia, Esc fecha)").font(.system(size: 11)).foregroundColor(Theme.muted)
+            TextField("Pergunte algo, peça um lembrete, \"foco\", \"lembretes\"...", text: $model.text)
+                .textFieldStyle(.plain).font(.system(size: 14)).foregroundColor(Theme.text)
+                .focused($focused)
+                .onSubmit { submit(model.text) }
+                .onExitCommand { cancel() }
+        }
+        .padding(14)
+        .frame(width: 460)
+        .background(RoundedRectangle(cornerRadius: 18).fill(Theme.island))
+        .overlay(RoundedRectangle(cornerRadius: 18).stroke(Color.white.opacity(0.12)))
+        .onAppear { focused = true }
+    }
+}
+
+final class InputController: NSObject, NSWindowDelegate {
+    let panel: InputPanel
+    let model = InputModel()
+    let brain: Brain
+    private var draft = ""
+
+    init(brain: Brain) {
+        self.brain = brain
+        panel = InputPanel(contentRect: NSRect(x: 0, y: 0, width: 460, height: 80), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        super.init()
+        panel.isOpaque = false; panel.backgroundColor = .clear; panel.hasShadow = true
+        panel.level = .statusBar
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        panel.delegate = self
+        panel.contentView = NSHostingView(rootView: InputView(model: model, submit: { [weak self] t in self?.submit(t) }, cancel: { [weak self] in self?.close(keep: false) }))
+    }
+
+    func open(_ prefill: String = "") {
+        model.text = prefill.isEmpty ? draft : prefill
+        draft = ""
+        guard let s = NotchGeometry.screen() else { return }
+        let size = panel.contentView?.fittingSize ?? NSSize(width: 460, height: 80)
+        let top = s.frame.maxY - max(brain.notch.height, brain.notch.menuBar) - 46
+        panel.setFrame(NSRect(x: s.frame.midX - size.width / 2, y: top - size.height, width: size.width, height: size.height), display: true)
+        NSApp.activate(ignoringOtherApps: true)
+        panel.makeKeyAndOrderFront(nil)
+    }
+
+    private func submit(_ t: String) {
+        let s = t.trimmingCharacters(in: .whitespacesAndNewlines)
+        close(keep: false)
+        if !s.isEmpty { brain.handleInput(s) }
+    }
+
+    func close(keep: Bool) {
+        if keep && !model.text.trimmingCharacters(in: .whitespaces).isEmpty {
+            draft = model.text
+            brain.say("Guardei o que você escreveu. É só me chamar de novo!", mood: "think", secs: 3)
+        }
+        model.text = ""
+        panel.orderOut(nil)
+    }
+
+    // clicou fora: guarda o rascunho
+    func windowDidResignKey(_ notification: Notification) { if panel.isVisible { close(keep: true) } }
+}
+
+// ================= Atalho global ⌃⌥C =================
+
+final class Hotkey {
+    private var ref: EventHotKeyRef?
+    private static var action: (() -> Void)?
+
+    init?(action: @escaping () -> Void) {
+        Hotkey.action = action
+        var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+        InstallEventHandler(GetApplicationEventTarget(), { _, _, _ in
+            DispatchQueue.main.async { Hotkey.action?() }
+            return OSStatus(noErr)
+        }, 1, &spec, nil, nil)
+        let id = EventHotKeyID(signature: OSType(0x434C4448), id: 1)   // "CLDH"
+        let st = RegisterEventHotKey(UInt32(kVK_ANSI_C), UInt32(controlKey | optionKey), id, GetApplicationEventTarget(), 0, &ref)
+        if st != OSStatus(noErr) { Log.write("Atalho ⌃⌥C já está em uso por outro programa"); return nil }
+    }
+}
