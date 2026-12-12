@@ -49,21 +49,25 @@ jobs:
       - name: Foto da ilha (compacta)
         working-directory: mac
         continue-on-error: true
+        if: contains(github.event.head_commit.message, '[fotos]')
         run: ./ci-foto.sh compacta "CLAUDINHO_DEMO=compact"
 
       - name: Foto da ilha (aberta)
         working-directory: mac
         continue-on-error: true
+        if: contains(github.event.head_commit.message, '[fotos]')
         run: ./ci-foto.sh aberta "CLAUDINHO_DEMO=expanded"
 
       - name: Foto da ilha (aviso)
         working-directory: mac
         continue-on-error: true
+        if: contains(github.event.head_commit.message, '[fotos]')
         run: ./ci-foto.sh aviso "CLAUDINHO_DEMO=notif"
 
       - name: Foto da ilha (notch)
         working-directory: mac
         continue-on-error: true
+        if: contains(github.event.head_commit.message, '[fotos]')
         run: ./ci-foto.sh notch "CLAUDINHO_DEMO=expanded CLAUDINHO_NOTCH=200x32"
 
       - name: Empacotar
