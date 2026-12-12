@@ -46,30 +46,25 @@ jobs:
           if kill -0 $PID 2>/dev/null; then echo "App rodando há 15 s"; kill $PID; else echo "::error::O app fechou sozinho"; exit 1; fi
           echo "::notice title=Log do app::$(awk '{printf "%s%%0A", $0}' "$HOME/Library/Application Support/Claudinho/log.txt")"
 
-      - name: Fotos da ilha
+      - name: Foto da ilha (compacta)
         working-directory: mac
         continue-on-error: true
-        run: |
-          APP=dist/Claudinho.app/Contents/MacOS/Claudinho
-          shot() {
-            env $2 $APP & PID=$!
-            sleep 6
-            W=$(system_profiler SPDisplaysDataType | awk '/Resolution/{print $2; exit}')
-            screencapture -x -R$(( ${W:-1920} / 2 - 380 )),0,760,330 "foto-$1.png" || true
-            kill $PID; sleep 1
-            if [ -f "foto-$1.png" ]; then
-              sips -s format jpeg -s formatOptions 55 "foto-$1.png" --out "foto-$1.jpg" >/dev/null
-              base64 -i "foto-$1.jpg" | tr -d '\n' > b64.txt
-              split -b 20000 b64.txt part-
-              n=0; for p in part-*; do n=$((n+1)); echo "::notice title=foto-$1-$n::$(cat $p)"; done
-              rm -f part-* b64.txt
-            fi
-          }
-          shot compacta "CLAUDINHO_DEMO=compact"
-          shot aberta "CLAUDINHO_DEMO=expanded"
-          shot aviso "CLAUDINHO_DEMO=notif"
-          shot notch-compacta "CLAUDINHO_DEMO=compact CLAUDINHO_NOTCH=200x32"
-          shot notch-aberta "CLAUDINHO_DEMO=expanded CLAUDINHO_NOTCH=200x32"
+        run: ./ci-foto.sh compacta "CLAUDINHO_DEMO=compact"
+
+      - name: Foto da ilha (aberta)
+        working-directory: mac
+        continue-on-error: true
+        run: ./ci-foto.sh aberta "CLAUDINHO_DEMO=expanded"
+
+      - name: Foto da ilha (aviso)
+        working-directory: mac
+        continue-on-error: true
+        run: ./ci-foto.sh aviso "CLAUDINHO_DEMO=notif"
+
+      - name: Foto da ilha (notch)
+        working-directory: mac
+        continue-on-error: true
+        run: ./ci-foto.sh notch "CLAUDINHO_DEMO=expanded CLAUDINHO_NOTCH=200x32"
 
       - name: Empacotar
         working-directory: mac/dist
