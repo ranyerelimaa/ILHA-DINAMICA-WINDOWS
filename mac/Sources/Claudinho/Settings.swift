@@ -1,22 +1,40 @@
 import AppKit
+import ServiceManagement
 import SwiftUI
 
-// Janela "Personalizar a ilha": mostrar/ocultar o Claudinho, escolher e ordenar os widgets e criar os seus.
+// Ajustes do Claudinho, no estilo do NotchNook: barra lateral com seções (Geral, Aparência, Comportamento,
+// Widgets, Telas, Sobre) e uma galeria de widgets para adicionar, remover e reordenar.
 
-struct WidgetRow: Identifiable, Equatable {
-    let id: String
-    var title: String
-    var on: Bool
-    var custom: Bool
+extension Notification.Name { static let claudinhoAppearanceChanged = Notification.Name("claudinhoAppearanceChanged") }
+
+enum SettingsPane: String, CaseIterable, Identifiable {
+    case geral, aparencia, comportamento, widgets, telas, sobre
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .geral: return "Geral"
+        case .aparencia: return "Aparência"
+        case .comportamento: return "Comportamento"
+        case .widgets: return "Widgets"
+        case .telas: return "Telas"
+        case .sobre: return "Sobre"
+        }
+    }
+    var icon: String {
+        switch self {
+        case .geral: return "gearshape"
+        case .aparencia: return "paintbrush"
+        case .comportamento: return "cursorarrow.motionlines"
+        case .widgets: return "square.grid.2x2"
+        case .telas: return "display"
+        case .sobre: return "info.circle"
+        }
+    }
 }
 
 final class SettingsModel: ObservableObject {
     let brain: Brain
-    @Published var showCharacter: Bool
-    @Published var leftSide: String
-    @Published var textUnderNotch: Bool
-    @Published var rows: [WidgetRow] = []
-    @Published var customs: [CustomWidget]
+    @Published var pane: SettingsPane? = .geral
     // formulário de novo widget
     @Published var newName = ""
     @Published var newType = "comando"
@@ -25,180 +43,411 @@ final class SettingsModel: ObservableObject {
     @Published var error = ""
 
     var cfg: Config { brain.cfg }
+    init(brain: Brain) { self.brain = brain }
 
-    init(brain: Brain) {
-        self.brain = brain
-        showCharacter = brain.cfg.showCharacter
-        leftSide = brain.cfg.string("ilha_compacta_esquerda", "personagem")
-        textUnderNotch = brain.cfg.bool("ilha_texto_compacto")
-        customs = brain.cfg.customWidgets
-        rebuildRows()
-    }
-
-    /// ligados primeiro (na ordem da ilha), depois os desligados
-    func rebuildRows() {
-        let on = cfg.widgetIds
-        var all: [(String, String, Bool)] = HoverWidget.allCases.map { ($0.rawValue, $0.title, false) }
-        all += customs.map { c in (c.id, "\(c.nome)  ·  \(tipoName(c.tipo))", true) }
-        var r: [WidgetRow] = []
-        for id in on { if let a = all.first(where: { $0.0 == id }) { r.append(WidgetRow(id: a.0, title: a.1, on: true, custom: a.2)) } }
-        for a in all where !on.contains(a.0) { r.append(WidgetRow(id: a.0, title: a.1, on: false, custom: a.2)) }
-        rows = r
-    }
-
-    func tipoName(_ t: String) -> String { CustomWidget.tipos.first { $0.0 == t }?.1 ?? t }
-
-    func save() {
-        cfg.set("mostrar_personagem", showCharacter)
-        cfg.set("ilha_compacta_esquerda", leftSide)
-        cfg.set("ilha_texto_compacto", textUnderNotch)
-        cfg.setCustomWidgets(customs)
-        cfg.setWidgetIds(rows.filter { $0.on }.map { $0.id })
+    func changed() {
+        objectWillChange.send()
         brain.widgetsChanged()
         NotificationCenter.default.post(name: .claudinhoAppearanceChanged, object: nil)
     }
 
-    func toggle(_ id: String) {
-        guard let i = rows.firstIndex(where: { $0.id == id }) else { return }
-        rows[i].on.toggle()
-        // quem liga vai para o fim da lista dos ligados
-        let r = rows.remove(at: i)
-        let lastOn = rows.lastIndex(where: { $0.on }).map { $0 + 1 } ?? 0
-        rows.insert(r, at: lastOn)
-        save()
+    func bool(_ k: String) -> Binding<Bool> {
+        Binding(get: { self.cfg.bool(k) }, set: { self.cfg.set(k, $0); self.changed() })
+    }
+    func string(_ k: String, _ def: String) -> Binding<String> {
+        Binding(get: { self.cfg.string(k, def) }, set: { self.cfg.set(k, $0); self.changed() })
+    }
+    func number(_ k: String) -> Binding<Double> {
+        Binding(get: { Double(self.cfg.int(k)) }, set: { self.cfg.set(k, Int($0.rounded())); self.changed() })
+    }
+    func intValue(_ k: String) -> Binding<Int> {
+        Binding(get: { self.cfg.int(k) }, set: { self.cfg.set(k, $0); self.changed() })
     }
 
-    func move(_ from: IndexSet, _ to: Int) { rows.move(fromOffsets: from, toOffset: to); save() }
+    // ---- widgets ----
+    var onIds: [String] { cfg.widgetIds }
+    var customs: [CustomWidget] { cfg.customWidgets }
 
-    func moveStep(_ id: String, _ d: Int) {
-        guard let i = rows.firstIndex(where: { $0.id == id }) else { return }
-        let j = i + d
-        guard j >= 0, j < rows.count else { return }
-        rows.swapAt(i, j); save()
+    func title(_ id: String) -> String {
+        if let w = HoverWidget(rawValue: id) { return w.title }
+        return customs.first { $0.id == id }?.nome ?? id
     }
+    func icon(_ id: String) -> String {
+        if let w = HoverWidget(rawValue: id) { return w.icon }
+        switch customs.first(where: { $0.id == id })?.tipo {
+        case "comando": return "terminal"
+        case "link": return "link"
+        case "app": return "app.badge"
+        default: return "text.quote"
+        }
+    }
+    func desc(_ id: String) -> String {
+        if let w = HoverWidget(rawValue: id) { return w.desc }
+        guard let c = customs.first(where: { $0.id == id }) else { return "" }
+        return "\(tipoName(c.tipo)): \(c.valor)"
+    }
+    func tipoName(_ t: String) -> String { CustomWidget.tipos.first { $0.0 == t }?.1 ?? t }
+
+    func add(_ id: String) { brain.addWidget(id); changed() }
+    func remove(_ id: String) { brain.removeWidget(id); changed() }
+    func move(_ from: IndexSet, _ to: Int) {
+        var l = onIds; l.move(fromOffsets: from, toOffset: to); cfg.setWidgetIds(l); changed()
+    }
+    func restoreDefaults() { cfg.setWidgetIds(HoverWidget.defaults.map { $0.rawValue }); changed() }
 
     func addCustom() {
         let n = newName.trimmingCharacters(in: .whitespaces), v = newValue.trimmingCharacters(in: .whitespaces)
         if n.isEmpty { error = "Dê um nome para o widget."; return }
-        if v.isEmpty { error = "Preencha o \(newType == "comando" ? "comando" : (newType == "link" ? "endereço" : (newType == "app" ? "nome do app" : "texto")))."; return }
+        if v.isEmpty { error = "Preencha o campo \(valueLabel.lowercased())."; return }
         if customs.contains(where: { $0.nome == n }) { error = "Já existe um widget com esse nome."; return }
         error = ""
         let w = CustomWidget(nome: n, tipo: newType, valor: v, intervalo: max(5, newInterval))
-        customs.append(w)
-        cfg.setCustomWidgets(customs)
-        var ids = cfg.widgetIds; ids.append(w.id); cfg.setWidgetIds(ids)
+        cfg.setCustomWidgets(customs + [w])
+        brain.addWidget(w.id)
         newName = ""; newValue = ""
-        rebuildRows(); save()
+        changed()
     }
-
     func deleteCustom(_ id: String) {
-        customs.removeAll { $0.id == id }
-        rows.removeAll { $0.id == id }
-        save()
+        cfg.setWidgetIds(onIds.filter { $0 != id })
+        cfg.setCustomWidgets(customs.filter { $0.id != id })
+        changed()
     }
 
-    func restoreDefaults() {
-        cfg.setWidgetIds(HoverWidget.defaults.map { $0.rawValue })
-        rebuildRows(); save()
+    var valueLabel: String {
+        switch newType { case "comando": return "Comando"; case "link": return "Endereço"; case "app": return "Nome do app"; default: return "Texto" }
+    }
+    var placeholder: String {
+        switch newType {
+        case "comando": return "ex.: pmset -g batt | tail -1"
+        case "link": return "ex.: github.com/ranyerelimaa"
+        case "app": return "ex.: Notas, Safari"
+        default: return "ex.: Foco no projeto X esta semana!"
+        }
     }
 }
 
-extension Notification.Name { static let claudinhoAppearanceChanged = Notification.Name("claudinhoAppearanceChanged") }
+// ================= Janela =================
 
 struct SettingsView: View {
     @ObservedObject var m: SettingsModel
 
-    var placeholder: String {
-        switch m.newType {
-        case "comando": return "ex.: pmset -g batt | tail -1   ou   curl -s wttr.in/?format=3"
-        case "link": return "ex.: github.com/ranyerelimaa"
-        case "app": return "ex.: Notas, Safari, Visual Studio Code"
-        default: return "ex.: Foco no projeto X esta semana!"
+    var body: some View {
+        NavigationSplitView {
+            List(SettingsPane.allCases, selection: $m.pane) { p in
+                Label(p.title, systemImage: p.icon).tag(p)
+            }
+            .navigationSplitViewColumnWidth(min: 170, ideal: 190, max: 230)
+        } detail: {
+            Group {
+                switch m.pane ?? .geral {
+                case .geral: GeneralPane(m: m)
+                case .aparencia: AppearancePane(m: m)
+                case .comportamento: BehaviorPane(m: m)
+                case .widgets: WidgetsPane(m: m)
+                case .telas: ScreensPane(m: m)
+                case .sobre: AboutPane(m: m)
+                }
+            }
+            .formStyle(.grouped)
+            .navigationTitle((m.pane ?? .geral).title)
         }
+        .frame(minWidth: 760, minHeight: 600)
     }
+}
+
+private func footnote(_ s: String) -> some View { Text(s).font(.caption).foregroundColor(.secondary) }
+
+struct GeneralPane: View {
+    @ObservedObject var m: SettingsModel
+    @State private var login = SMAppService.mainApp.status == .enabled
+    @State private var hookMsg = ""
 
     var body: some View {
         Form {
-            Section("Aparência") {
-                Toggle("Mostrar o Claudinho (personagem)", isOn: $m.showCharacter).onChange(of: m.showCharacter) { _ in m.save() }
-                Picker("Lado esquerdo da ilha fechada", selection: $m.leftSide) {
+            Section("Início") {
+                Toggle("Abrir junto com o Mac", isOn: Binding(get: { login }, set: { v in
+                    do { if v { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() } ; login = v }
+                    catch { m.brain.say("Não consegui mudar isso: \(error.localizedDescription). Coloque o app na pasta Aplicativos e tente de novo.", mood: "surprise", secs: 8) }
+                }))
+                Toggle("Mostrar o contador de uso na barra de menus", isOn: m.bool("contador_na_barra"))
+            }
+            Section {
+                Toggle("Avisar quando o Claude terminar uma tarefa", isOn: m.bool("avisar_tarefas_claude"))
+                HStack {
+                    Button("Ligar avisos do Claude Code (hooks)") { hookMsg = Hook.install(); m.brain.say(hookMsg, kind: "ok", secs: 8) }
+                    if !hookMsg.isEmpty { footnote(hookMsg).lineLimit(2) }
+                }
+                Picker("Modelo para conversas rápidas", selection: m.string("modelo", "haiku")) {
+                    Text("Haiku (rápido)").tag("haiku")
+                    Text("Sonnet").tag("sonnet")
+                    Text("Opus").tag("opus")
+                }
+            } header: { Text("Claude") }
+            Section("Bem-estar") {
+                Toggle("Pausas saudáveis (água, alongar, vista)", isOn: m.bool("pausas_saudaveis"))
+                Stepper("Foco do pomodoro: \(m.cfg.int("pomodoro_foco_min")) min", value: m.intValue("pomodoro_foco_min"), in: 5...120, step: 5)
+                Stepper("Pausa do pomodoro: \(m.cfg.int("pomodoro_pausa_min")) min", value: m.intValue("pomodoro_pausa_min"), in: 1...60)
+                TextField("Cidade do clima", text: m.string("cidade_clima", ""), prompt: Text("automática (pelo IP)"))
+            }
+            Section("Segurança") {
+                Toggle("Checkup automático todo dia", isOn: m.bool("checkup_diario"))
+                HStack {
+                    Button("Fazer checkup agora") { m.brain.startCheckup(manual: true) }
+                    Button("Ver último relatório") { m.brain.openReport() }
+                }
+            }
+        }
+    }
+}
+
+struct AppearancePane: View {
+    @ObservedObject var m: SettingsModel
+
+    var body: some View {
+        Form {
+            Section("Estilo da ilha") {
+                Picker("Estilo", selection: m.string("ilha_estilo", "classico")) {
+                    Text("Clássico (preto)").tag("classico")
+                    Text("Vidro (translúcido)").tag("vidro")
+                }.pickerStyle(.segmented)
+                Picker("Organizar os widgets", selection: m.string("ilha_layout", "grade")) {
+                    Text("Lado a lado").tag("grade")
+                    Text("Em lista").tag("lista")
+                }.pickerStyle(.segmented)
+                VStack(alignment: .leading) {
+                    Slider(value: m.number("ilha_largura"), in: 420...760, step: 20) {
+                        Text("Largura da ilha aberta")
+                    } minimumValueLabel: { Text("estreita").font(.caption) } maximumValueLabel: { Text("larga").font(.caption) }
+                    footnote("\(m.cfg.int("ilha_largura")) pontos")
+                }
+                Button("Ver a ilha aberta por 8 segundos") { m.brain.pin(8) }
+            }
+            Section("Personagem") {
+                Toggle("Mostrar o Claudinho (personagem)", isOn: m.bool("mostrar_personagem"))
+                Picker("Skin", selection: Binding(get: { m.cfg.string("skin", "auto") }, set: { m.cfg.set("skin", $0); m.brain.updateSkin(); m.changed() })) {
+                    Text("Automática (datas comemorativas)").tag("auto")
+                    ForEach(Calendar2.skinNames, id: \.0) { s in Text(s.1).tag(s.0) }
+                    Text("Sem skin").tag("nenhuma")
+                }.disabled(!m.cfg.showCharacter)
+            }
+            Section {
+                Picker("Lado esquerdo da ilha fechada", selection: m.string("ilha_compacta_esquerda", "personagem")) {
                     Text("Claudinho").tag("personagem")
                     Text("Hora").tag("relogio")
                     Text("Bateria").tag("bateria")
                     Text("Clima").tag("clima")
                     Text("CPU").tag("cpu")
                     Text("Nada").tag("nada")
-                }.onChange(of: m.leftSide) { _ in m.save() }
-                Toggle("Linha de texto embaixo do notch (status, dicas, notícias)", isOn: $m.textUnderNotch).onChange(of: m.textUnderNotch) { _ in m.save() }
-            }
+                }
+                Toggle("Linha de texto embaixo do notch (status, dicas, notícias)", isOn: m.bool("ilha_texto_compacto"))
+                Toggle("Notícias locais na rotação", isOn: Binding(get: { m.cfg.bool("ilha_noticias") }, set: { m.cfg.set("ilha_noticias", $0); m.brain.feeds.resetNews(); m.changed() }))
+            } header: { Text("Ilha fechada") }
+        }
+    }
+}
 
+struct BehaviorPane: View {
+    @ObservedObject var m: SettingsModel
+
+    var body: some View {
+        let click = m.cfg.bool("ilha_abrir_com_clique")
+        Form {
             Section {
-                List {
-                    ForEach(m.rows) { r in
-                        HStack(spacing: 8) {
-                            Image(systemName: "line.3.horizontal").foregroundColor(.secondary)
-                            Toggle(isOn: Binding(get: { r.on }, set: { _ in m.toggle(r.id) })) { Text(r.title) }
-                            Spacer()
-                            Button { m.moveStep(r.id, -1) } label: { Image(systemName: "chevron.up") }.buttonStyle(.borderless)
-                            Button { m.moveStep(r.id, 1) } label: { Image(systemName: "chevron.down") }.buttonStyle(.borderless)
-                            if r.custom {
-                                Button { m.deleteCustom(r.id) } label: { Image(systemName: "trash") }.buttonStyle(.borderless).help("Apagar este widget")
+                Picker("Abrir a ilha", selection: m.bool("ilha_abrir_com_clique")) {
+                    Text("Ao passar a seta").tag(false)
+                    Text("Só ao clicar").tag(true)
+                }.pickerStyle(.radioGroup)
+                VStack(alignment: .leading) {
+                    Slider(value: m.number("ilha_atraso_abrir_ms"), in: 0...1000, step: 50) { Text("Esperar antes de abrir") }
+                    footnote(m.cfg.int("ilha_atraso_abrir_ms") == 0 ? "na hora" : String(format: "%.2f s com a seta parada em cima", Double(m.cfg.int("ilha_atraso_abrir_ms")) / 1000))
+                }.disabled(click)
+                VStack(alignment: .leading) {
+                    Slider(value: m.number("ilha_tempo_fechar_ms"), in: 0...3000, step: 100) { Text("Continuar aberta depois que a seta sai") }
+                    footnote(String(format: "%.1f s", Double(m.cfg.int("ilha_tempo_fechar_ms")) / 1000))
+                }
+            } header: { Text("Abrir e fechar") }
+            Section("Avisos") {
+                Toggle("Tocar som nos alertas", isOn: m.bool("ilha_som_alerta"))
+                Toggle("Esconder a ilha em apps de tela cheia", isOn: m.bool("nao_perturbe_tela_cheia"))
+                Button("Testar alerta") {
+                    m.brain.say("Isto é um teste de alerta! É assim que eu te chamo quando o Claude precisa de você ou um lembrete vence.", mood: "surprise", kind: "warn", urgent: true, hint: "clique para fechar")
+                }
+            }
+            Section("Atalhos") {
+                LabeledContent("Conversar com o Claudinho", value: "⌃⌥C")
+                LabeledContent("Conversar pela ilha", value: "dois cliques")
+                LabeledContent("Editar widgets", value: "clique direito na ilha")
+                LabeledContent("Guardar arquivos na bandeja", value: "arraste até a ilha")
+            }
+        }
+    }
+}
+
+struct WidgetsPane: View {
+    @ObservedObject var m: SettingsModel
+    private let cols = [GridItem(.adaptive(minimum: 150), spacing: 10)]
+
+    var body: some View {
+        let on = m.onIds
+        let gallery = HoverWidget.allCases.map { $0.rawValue } + m.customs.map { $0.id }
+        Form {
+            Section {
+                if on.isEmpty {
+                    footnote("Nenhum widget. Adicione da galeria abaixo.")
+                } else {
+                    List {
+                        ForEach(on, id: \.self) { id in
+                            HStack(spacing: 10) {
+                                Image(systemName: "line.3.horizontal").foregroundColor(.secondary)
+                                Image(systemName: m.icon(id)).frame(width: 20)
+                                Text(m.title(id))
+                                Spacer()
+                                Button { m.remove(id) } label: { Image(systemName: "minus.circle.fill").foregroundColor(.red) }
+                                    .buttonStyle(.borderless).help("Tirar da ilha")
                             }
                         }
+                        .onMove { m.move($0, $1) }
                     }
-                    .onMove { m.move($0, $1) }
+                    .frame(minHeight: CGFloat(min(on.count, 7)) * 30 + 10)
                 }
-                .frame(minHeight: 260)
-                Button("Restaurar os widgets padrão") { m.restoreDefaults() }
-            } header: {
-                Text("Widgets ao passar a seta")
-            } footer: {
-                Text("Marque os que quer ver e arraste (ou use as setas) para mudar a ordem. A ilha atualiza na hora.")
-                    .font(.caption).foregroundColor(.secondary)
-            }
+                HStack {
+                    Button("Editar direto na ilha") { m.brain.startEditing() }
+                    Spacer()
+                    Button("Restaurar padrão") { m.restoreDefaults() }
+                }
+            } header: { Text("Na ilha (arraste para mudar a ordem)") }
+
+            Section {
+                LazyVGrid(columns: cols, spacing: 10) {
+                    ForEach(gallery, id: \.self) { id in
+                        GalleryCard(m: m, id: id, on: on.contains(id), custom: id.hasPrefix("custom:"))
+                    }
+                }
+                .padding(.vertical, 4)
+            } header: { Text("Galeria") }
 
             Section {
                 TextField("Nome", text: $m.newName)
                 Picker("Tipo", selection: $m.newType) {
                     ForEach(CustomWidget.tipos, id: \.0) { t in Text(t.1).tag(t.0) }
                 }
-                TextField(m.newType == "comando" ? "Comando" : (m.newType == "link" ? "Endereço" : (m.newType == "app" ? "Nome do app" : "Texto")), text: $m.newValue, prompt: Text(placeholder))
+                TextField(m.valueLabel, text: $m.newValue, prompt: Text(m.placeholder))
                 if m.newType == "comando" {
                     Stepper("Atualizar a cada \(m.newInterval) s", value: $m.newInterval, in: 5...3600, step: 5)
                 }
                 HStack {
                     if !m.error.isEmpty { Text(m.error).foregroundColor(.red).font(.caption) }
                     Spacer()
-                    Button("Adicionar widget") { m.addCustom() }.keyboardShortcut(.defaultAction)
+                    Button("Criar widget") { m.addCustom() }
                 }
-            } header: {
-                Text("Criar um widget seu")
-            } footer: {
-                Text("Comando: mostra as 3 primeiras linhas do que o comando imprime (roda no zsh, só enquanto a ilha está aberta). Link e app: um botão que abre. Também dá para editar tudo em widgets_personalizados no config.json.")
-                    .font(.caption).foregroundColor(.secondary)
+            } header: { Text("Criar um widget seu") } footer: {
+                footnote("Comando: mostra as 3 primeiras linhas do que ele imprime (roda no zsh, só com a ilha aberta). Link e app viram um botão.")
             }
         }
-        .formStyle(.grouped)
-        .frame(width: 560, height: 720)
+    }
+}
+
+struct GalleryCard: View {
+    @ObservedObject var m: SettingsModel
+    let id: String
+    let on: Bool
+    let custom: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Image(systemName: m.icon(id)).font(.title2).foregroundColor(.accentColor)
+                Spacer()
+                if custom {
+                    Button { m.deleteCustom(id) } label: { Image(systemName: "trash") }.buttonStyle(.borderless).help("Apagar este widget")
+                }
+            }
+            Text(m.title(id)).font(.headline).lineLimit(1)
+            Text(m.desc(id)).font(.caption).foregroundColor(.secondary).lineLimit(2).frame(maxWidth: .infinity, minHeight: 28, alignment: .topLeading)
+            if on {
+                Button { m.remove(id) } label: { Label("Na ilha", systemImage: "checkmark") }.controlSize(.small).help("Clique para tirar")
+            } else {
+                Button { m.add(id) } label: { Label("Adicionar", systemImage: "plus") }.controlSize(.small).buttonStyle(.borderedProminent)
+            }
+        }
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 10).fill(Color.primary.opacity(on ? 0.08 : 0.04)))
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(on ? Color.accentColor.opacity(0.6) : Color.primary.opacity(0.1)))
+    }
+}
+
+struct ScreensPane: View {
+    @ObservedObject var m: SettingsModel
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("Mostrar a ilha no topo da tela", isOn: m.bool("ilha_dinamica"))
+                Picker("Mostrar em", selection: m.string("ilha_tela", "automatica")) {
+                    Text("Tela com notch (automático)").tag("automatica")
+                    Text("Tela principal (com a barra de menus)").tag("principal")
+                }.pickerStyle(.radioGroup)
+            } header: { Text("Onde fica a ilha") }
+            Section("Telas conectadas") {
+                ForEach(Array(NSScreen.screens.enumerated()), id: \.offset) { i, s in
+                    LabeledContent {
+                        Text(s.safeAreaInsets.top > 0 ? "com notch" : "sem notch").foregroundColor(.secondary)
+                    } label: {
+                        Label("\(s.localizedName)\(i == 0 ? " (principal)" : "")  ·  \(Int(s.frame.width))×\(Int(s.frame.height))", systemImage: s.safeAreaInsets.top > 0 ? "laptopcomputer" : "display")
+                    }
+                }
+            }
+        }
+    }
+}
+
+struct AboutPane: View {
+    @ObservedObject var m: SettingsModel
+
+    var body: some View {
+        let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "dev"
+        Form {
+            Section {
+                HStack(spacing: 16) {
+                    Image(nsImage: Mascot.image("happy", 0, skin: m.brain.skin)).resizable().interpolation(.none).frame(width: 64, height: 64)
+                    VStack(alignment: .leading) {
+                        Text("Claudinho").font(.title2.bold())
+                        Text("Versão \(v) · ilha dinâmica para o Claude no Mac").foregroundColor(.secondary)
+                    }
+                }.padding(.vertical, 6)
+            }
+            Section("Arquivos") {
+                HStack {
+                    Button("Abrir config.json") { AppDelegate.openConfig() }
+                    Button("Abrir pasta de dados") { NSWorkspace.shared.open(Paths.dataDir) }
+                    Button("Recarregar configurações") { m.cfg.load(); m.brain.updateSkin(); m.changed() }
+                }
+            }
+        }
     }
 }
 
 final class SettingsController {
     private var window: NSWindow?
+    private var model: SettingsModel?
     let brain: Brain
     init(brain: Brain) { self.brain = brain }
 
-    func show() {
-        let model = SettingsModel(brain: brain)
+    func show(_ pane: SettingsPane = .geral) {
         if window == nil {
-            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 560, height: 720), styleMask: [.titled, .closable, .miniaturizable],
+            let m = SettingsModel(brain: brain)
+            model = m
+            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 820, height: 640),
+                             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                              backing: .buffered, defer: false)
-            w.title = "Personalizar a ilha"
+            w.title = "Ajustes do Claudinho"
             w.isReleasedWhenClosed = false
+            w.contentView = NSHostingView(rootView: SettingsView(m: m))
             w.center()
             window = w
         }
-        window?.contentView = NSHostingView(rootView: SettingsView(m: model))
+        model?.pane = pane
+        model?.objectWillChange.send()
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
     }

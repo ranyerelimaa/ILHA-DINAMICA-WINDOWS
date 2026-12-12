@@ -28,7 +28,7 @@ final class IslandController {
     let geo = IslandGeometry()
     private let host: IslandHostingView<IslandRoot>
     private var timer: Timer?
-    static let maxW: CGFloat = 760
+    static let maxW: CGFloat = 800
 
     init(brain: Brain, menu: NSMenu, onDoubleClick: @escaping () -> Void) {
         self.brain = brain

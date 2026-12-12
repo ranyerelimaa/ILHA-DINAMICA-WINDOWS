@@ -52,7 +52,7 @@ func readJSON(_ url: URL) -> Any? {
 
 /// Widgets que podem aparecer na ilha quando você passa a seta por cima.
 enum HoverWidget: String, CaseIterable {
-    case uso, sistema, calendario, lembretes, musica, bateria, clima, relogios, pomodoro, noticias, naoLidas = "nao_lidas"
+    case uso, sistema, calendario, lembretes, musica, bandeja, bateria, clima, relogios, pomodoro, noticias, naoLidas = "nao_lidas"
 
     var title: String {
         switch self {
@@ -67,8 +67,47 @@ enum HoverWidget: String, CaseIterable {
         case .pomodoro: return "Foco (pomodoro)"
         case .noticias: return "Notícias locais"
         case .naoLidas: return "Avisos não lidos"
+        case .bandeja: return "Bandeja de arquivos"
         }
     }
+
+    var shortTitle: String {
+        switch self {
+        case .uso: return "Uso do Claude"; case .sistema: return "Sistema"; case .calendario: return "Calendário"
+        case .lembretes: return "Lembretes"; case .musica: return "Música"; case .bateria: return "Bateria"; case .clima: return "Clima"
+        case .relogios: return "Relógios"; case .pomodoro: return "Foco"; case .noticias: return "Notícias"; case .naoLidas: return "Não lidos"
+        case .bandeja: return "Bandeja"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .uso: return "gauge.with.dots.needle.50percent"; case .sistema: return "cpu"; case .calendario: return "calendar"
+        case .lembretes: return "checklist"; case .musica: return "music.note"; case .bateria: return "battery.75"; case .clima: return "cloud.sun.fill"
+        case .relogios: return "globe"; case .pomodoro: return "timer"; case .noticias: return "newspaper"; case .naoLidas: return "bell.badge"
+        case .bandeja: return "tray.full"
+        }
+    }
+
+    var desc: String {
+        switch self {
+        case .uso: return "Limite de 5h e semanal, com a hora que renova."
+        case .sistema: return "Proteção do Mac, CPU e memória."
+        case .calendario: return "Próximos eventos de hoje e amanhã."
+        case .lembretes: return "Seus lembretes e os do app Lembretes."
+        case .musica: return "O que toca no Música ou Spotify, com controles."
+        case .bateria: return "Carga e se está carregando."
+        case .clima: return "Temperatura e tempo agora."
+        case .relogios: return "Horário de outras cidades."
+        case .pomodoro: return "Foco e pausa com um clique."
+        case .noticias: return "Manchetes da sua cidade."
+        case .naoLidas: return "Avisos que você deixou para depois."
+        case .bandeja: return "Arraste arquivos para a ilha e pegue depois."
+        }
+    }
+
+    /// widgets que ocupam a largura toda na grade
+    var wide: Bool { [.uso, .sistema, .naoLidas, .bandeja, .noticias, .lembretes].contains(self) }
     static let defaults: [HoverWidget] = [.uso, .sistema, .calendario, .lembretes, .musica, .naoLidas]
 }
 
@@ -90,6 +129,15 @@ final class Config {
         "ilha_noticias": true,
         "ilha_texto_compacto": true,
         "mostrar_personagem": true,
+        "ilha_layout": "grade",
+        "ilha_estilo": "classico",
+        "ilha_largura": 540,
+        "ilha_atraso_abrir_ms": 0,
+        "ilha_tempo_fechar_ms": 400,
+        "ilha_abrir_com_clique": false,
+        "ilha_tela": "automatica",
+        "ilha_som_alerta": true,
+        "bandeja": [String](),
         "ilha_compacta_esquerda": "personagem",
         "widgets_personalizados": [
             ["nome": "IP do Mac na rede", "tipo": "comando", "valor": "ipconfig getifaddr en0 || ipconfig getifaddr en1", "intervalo_seg": 300],

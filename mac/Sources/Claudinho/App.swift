@@ -24,7 +24,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         brain.onUsageChanged = { [weak self] in self?.updateStatusItem() }
         brain.inputOpener = { [weak self] p in self?.openInput(p) }
         hotkey = Hotkey { [weak self] in self?.openInput() }
-        NotificationCenter.default.addObserver(forName: .claudinhoAppearanceChanged, object: nil, queue: .main) { [weak self] _ in self?.updateStatusItem() }
+        NotificationCenter.default.addObserver(forName: .claudinhoAppearanceChanged, object: nil, queue: .main) { [weak self] _ in self?.appearanceChanged() }
+        NotificationCenter.default.addObserver(forName: .claudinhoOpenSettings, object: nil, queue: .main) { [weak self] _ in self?.settings.show(.widgets) }
         updateStatusItem()
         brain.start()
         repeatEvery( 60) { [weak self] in self?.updateStatusItem() }
@@ -35,10 +36,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if ProcessInfo.processInfo.environment["CLAUDINHO_SEM_PERSONAGEM"] != nil {
                 brain.cfg.set("mostrar_personagem", false); brain.cfg.set("ilha_compacta_esquerda", "relogio")
             }
+            if let e = ProcessInfo.processInfo.environment["CLAUDINHO_ESTILO"] {
+                brain.cfg.set("ilha_estilo", e); brain.cfg.set("ilha_layout", "lista")
+            }
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
                 guard let b = self?.brain else { return }
                 switch demo {
                 case "expanded": b.pin(9999)
+                case "editing": b.startEditing()
+                case "settings": self?.settings.show(.widgets)
+                case "settings-comportamento": self?.settings.show(.comportamento)
                 case "notif": b.say("Corrigi o bug do login e rodei os testes: 42 passaram. Também deixei um comentário explicando a mudança no arquivo auth.ts.",
                                     mood: "dance", kind: "ok", sticky: true, title: "Pronto, chefe! O Claude terminou.")
                 default: break
@@ -53,6 +60,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func openInput(_ prefill: String = "") { input.open(prefill) }
+
+    /// algo mudou nos Ajustes: tela, tamanho, tela cheia, ícone da barra
+    func appearanceChanged() {
+        let cfg = brain.cfg
+        NotchGeometry.preference = cfg.string("ilha_tela", "automatica")
+        let g = NotchGeometry.current()
+        if g != brain.notch { brain.notch = g }
+        island.place()
+        island.applySpaces()
+        island.setVisible(cfg.bool("ilha_dinamica"))
+        updateStatusItem()
+    }
 
     func updateStatusItem() {
         guard let b = statusItem.button else { return }
@@ -121,7 +140,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(.separator())
 
         // ---- ilha: personagem e widgets ----
-        item("Personalizar a ilha (widgets e personagem)...", menu, key: ",") { [weak self] in self?.settings.show() }
+        item("Ajustes do Claudinho...", menu, key: ",") { [weak self] in self?.settings.show() }
+        item("Editar widgets na ilha", menu) { b.startEditing() }
+        item("Galeria de widgets...", menu) { [weak self] in self?.settings.show(.widgets) }
         item("Mostrar o Claudinho", menu, checked: cfg.showCharacter) { [weak self] in
             cfg.toggle("mostrar_personagem"); b.objectWillChange.send(); self?.updateStatusItem()
         }
