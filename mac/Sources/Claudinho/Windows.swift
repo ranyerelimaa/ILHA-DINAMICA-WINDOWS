@@ -44,7 +44,7 @@ final class IslandController {
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
             self?.brain.notch = NotchGeometry.current(); self?.place()
         }
-        timer = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in self?.trackMouse() }
+        timer = repeatEvery( 0.05) { [weak self] in self?.trackMouse() }
     }
 
     /// Esconder em tela cheia: sem "fullScreenAuxiliary" o macOS não mostra a ilha nos apps em tela cheia.

@@ -123,7 +123,7 @@ struct IslandBody: View {
             VStack(spacing: 0) {
                 HStack(spacing: 0) {
                     HStack(spacing: 6) {
-                        PixelMascot(mood: icoMood, frame: brain.tick / 3, skin: brain.skin, size: 20)
+                        leftWing(20)
                         if !brain.unread.isEmpty { unreadBadge }
                         Spacer(minLength: 0)
                     }.frame(width: 74)
@@ -145,7 +145,7 @@ struct IslandBody: View {
             }
         } else {
             HStack(spacing: 8) {
-                PixelMascot(mood: icoMood, frame: brain.tick / 3, skin: brain.skin, size: 22)
+                leftWing(22)
                 Text(st.0).font(.system(size: 12, weight: .semibold)).foregroundColor(st.1).lineLimit(1).fixedSize()
                 Spacer(minLength: 14)
                 if !brain.unread.isEmpty { unreadBadge }
@@ -158,6 +158,38 @@ struct IslandBody: View {
         }
     }
 
+    /// o que fica à esquerda na ilha compacta: o Claudinho ou, sem ele, um mini widget
+    var leftChoice: String {
+        let c = brain.cfg.string("ilha_compacta_esquerda", "personagem")
+        if c == "personagem" { return brain.cfg.showCharacter ? "personagem" : "relogio" }
+        return c
+    }
+
+    @ViewBuilder func leftWing(_ size: CGFloat) -> some View {
+        let small = Font.system(size: 12, weight: .semibold).monospacedDigit()
+        switch leftChoice {
+        case "personagem": PixelMascot(mood: icoMood, frame: brain.tick / 3, skin: brain.skin, size: size)
+        case "relogio":
+            Text(Self.hhmm.string(from: Date())).font(small).foregroundColor(Theme.text)
+        case "bateria":
+            if let b = brain.battery {
+                HStack(spacing: 3) {
+                    Image(systemName: b.charging ? "battery.100.bolt" : (b.percent < 25 ? "battery.25" : "battery.75")).font(.system(size: 12))
+                    Text("\(b.percent)%").font(small)
+                }.foregroundColor(b.percent < 20 ? Theme.bad : Theme.text)
+            } else { Text(Self.hhmm.string(from: Date())).font(small).foregroundColor(Theme.text) }
+        case "clima":
+            Text(brain.feeds.weather.map { "\($0.temp)°" } ?? "--°").font(small).foregroundColor(Theme.info)
+        case "cpu":
+            Text("CPU \(brain.cpu)%").font(small).foregroundColor(brain.cpu >= 85 ? Theme.hot : Theme.pc)
+        default:
+            if !brain.working.isEmpty { Circle().fill(Theme.acc).frame(width: 7, height: 7) } else { EmptyView() }
+        }
+    }
+
+    static let hhmm: DateFormatter = { let f = DateFormatter(); f.dateFormat = "HH:mm"; return f }()
+    static let longDate: DateFormatter = { let f = DateFormatter(); f.locale = ptBR; f.dateFormat = "EEEE, d 'de' MMMM"; return f }()
+
     var unreadBadge: some View {
         Text(brain.unread.count > 9 ? "9+" : "\(brain.unread.count)").font(.system(size: 10, weight: .bold)).foregroundColor(.white)
             .frame(width: 17, height: 17).background(Circle().fill(Theme.info))
@@ -169,12 +201,22 @@ struct IslandBody: View {
     var expanded: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .center, spacing: 12) {
-                PixelMascot(mood: icoMood, frame: brain.tick / 3, skin: brain.skin, size: 38)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Claudinho").font(.system(size: 14, weight: .semibold)).foregroundColor(Theme.text)
-                    let st = brain.statusText()
-                    Text(brain.working.isEmpty && !brain.hoverPhrase.isEmpty ? brain.hoverPhrase : st.0)
-                        .font(.system(size: 11.5)).foregroundColor(brain.working.isEmpty ? Theme.muted : st.1).lineLimit(1)
+                if brain.cfg.showCharacter {
+                    PixelMascot(mood: icoMood, frame: brain.tick / 3, skin: brain.skin, size: 38)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Claudinho").font(.system(size: 14, weight: .semibold)).foregroundColor(Theme.text)
+                        let st = brain.statusText()
+                        Text(brain.working.isEmpty && !brain.hoverPhrase.isEmpty ? brain.hoverPhrase : st.0)
+                            .font(.system(size: 11.5)).foregroundColor(brain.working.isEmpty ? Theme.muted : st.1).lineLimit(1)
+                    }
+                } else {
+                    // sem o personagem: hora e data no lugar dele
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(Self.hhmm.string(from: Date())).font(.system(size: 26, weight: .semibold).monospacedDigit()).foregroundColor(Theme.text)
+                        let st = brain.statusText()
+                        Text(brain.working.isEmpty ? Self.longDate.string(from: Date()) : st.0)
+                            .font(.system(size: 11.5)).foregroundColor(brain.working.isEmpty ? Theme.muted : st.1).lineLimit(1)
+                    }
                 }
                 Spacer()
                 ZStack {
@@ -182,8 +224,9 @@ struct IslandBody: View {
                     Text(brain.five.map { "\($0)%" } ?? "--").font(.system(size: 12, weight: .semibold)).foregroundColor(Theme.text)
                 }
             }
-            ForEach(brain.cfg.widgets, id: \.self) { w in
-                WidgetView(brain: brain, widget: w)
+            ForEach(brain.cfg.widgetIds, id: \.self) { id in
+                if let w = HoverWidget(rawValue: id) { WidgetView(brain: brain, widget: w) }
+                else if let c = brain.cfg.customWidgets.first(where: { $0.id == id }) { CustomWidgetView(brain: brain, widget: c) }
             }
         }
         .padding(.top, topPad).padding(.horizontal, 16).padding(.bottom, 16)
@@ -193,10 +236,14 @@ struct IslandBody: View {
     // ---------- aviso ----------
     var notif: some View {
         let fl = brain.flash ?? Flash(title: "")
-        let hf: DateFormatter = { let f = DateFormatter(); f.dateFormat = "HH:mm"; return f }()
+        let hf = Self.hhmm
         return HStack(alignment: .top, spacing: 12) {
-            if fl.claudinho {
+            if fl.claudinho && brain.cfg.showCharacter {
                 PixelMascot(mood: fl.mood, frame: brain.tick / 2, skin: brain.skin, size: 38)
+            } else if fl.claudinho {
+                Image(systemName: fl.kind == "ok" ? "checkmark" : (fl.kind == "alert" ? "exclamationmark.triangle.fill" : (fl.kind == "warn" ? "bell.fill" : "sparkles")))
+                    .font(.system(size: 16, weight: .semibold)).foregroundColor(.white)
+                    .frame(width: 38, height: 38).background(Circle().fill(Theme.kind(fl.kind)))
             } else {
                 Text(String(fl.app.prefix(1)).uppercased()).font(.system(size: 15, weight: .semibold)).foregroundColor(.white)
                     .frame(width: 38, height: 38).background(Circle().fill(fl.kind == "alert" ? Theme.bad : Theme.acc))
@@ -210,6 +257,9 @@ struct IslandBody: View {
                         Circle().fill(Theme.kind(fl.kind)).frame(width: 8, height: 8)
                             .opacity(0.55 + 0.45 * abs(sin(Double(brain.tick) / 3)))
                     }
+                    Button { brain.dismissFlash() } label: {
+                        Image(systemName: "xmark.circle.fill").font(.system(size: 14)).foregroundColor(Theme.muted)
+                    }.buttonStyle(.plain).help("Fechar")
                 }
                 Text(fl.title).font(.system(size: 14, weight: .semibold)).foregroundColor(Theme.text)
                     .fixedSize(horizontal: false, vertical: true)
@@ -367,11 +417,56 @@ struct WidgetView: View {
             if !brain.unread.isEmpty {
                 VStack(alignment: .leading, spacing: 5) {
                     Text(brain.unread.count == 1 ? "Não lido" : "Não lidos (\(brain.unread.count))").font(.system(size: 11.5, weight: .semibold)).foregroundColor(Theme.info)
-                    let hf: DateFormatter = { let f = DateFormatter(); f.dateFormat = "HH:mm"; return f }()
+                    let hf = IslandBody.hhmm
                     ForEach(Array(brain.unread.suffix(5).reversed().enumerated()), id: \.offset) { _, u in
                         line(Theme.info, hf.string(from: u.at), "\(u.app): \(u.title)" + (u.sub.isEmpty ? "" : " — \(u.sub)"))
                     }
                 }
+            }
+        }
+    }
+}
+
+// ================= Widgets criados por você =================
+
+struct CustomWidgetView: View {
+    @ObservedObject var brain: Brain
+    let widget: CustomWidget
+
+    var icon: String {
+        switch widget.tipo { case "comando": return "terminal"; case "link": return "link"; case "app": return "app.badge"; default: return "text.quote" }
+    }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: icon).font(.system(size: 12)).foregroundColor(Theme.acc).frame(width: 16)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(widget.nome.uppercased()).font(.system(size: 9.5, weight: .semibold)).tracking(0.6).foregroundColor(Theme.muted)
+                switch widget.tipo {
+                case "comando":
+                    Text(brain.customOutputs[widget.id] ?? "rodando...").font(.system(size: 11.5).monospaced())
+                        .foregroundColor(Theme.text).lineLimit(3).textSelection(.enabled)
+                case "link", "app":
+                    Button(action: open) {
+                        Text(widget.tipo == "link" ? "Abrir \(widget.valor)" : "Abrir \(widget.valor)")
+                            .font(.system(size: 11.5, weight: .semibold)).foregroundColor(Theme.info).lineLimit(1)
+                    }.buttonStyle(.plain)
+                default:
+                    Text(widget.valor).font(.system(size: 11.5)).foregroundColor(Theme.text).lineLimit(4)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    func open() {
+        if widget.tipo == "link" {
+            var v = widget.valor.trimmingCharacters(in: .whitespaces)
+            if !v.contains("://") { v = "https://" + v }
+            if let u = URL(string: v) { NSWorkspace.shared.open(u) }
+        } else {
+            Shell.runAsync("/usr/bin/open", ["-a", widget.valor]) { code, _ in
+                if code != 0 { brain.say("Não achei o app '\(widget.valor)'. Use o nome igual ao da pasta Aplicativos.", mood: "think", secs: 6) }
             }
         }
     }

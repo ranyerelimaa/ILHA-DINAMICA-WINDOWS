@@ -44,8 +44,18 @@ cd mac
 - Arraste um arquivo para a ilha para o Claude resumir.
 - Some sozinha nos apps em tela cheia (opcional).
 
-**Ao passar a seta (personalizável)**
-No menu **Ilha dinâmica > Ao passar a seta, mostrar**, ligue, desligue e mude a ordem dos blocos:
+**Personalizar a ilha** (menu **Personalizar a ilha...**, atalho ⌘, com o menu aberto)
+- **Mostrar o Claudinho**: desligue para esconder o personagem. A ilha fechada mostra no lugar dele o que você escolher
+  (hora, bateria, clima, CPU ou nada) e, aberta, mostra a hora e a data. Também fica no menu: **Mostrar o Claudinho**.
+- **Widgets ao passar a seta**: marque os que quer ver e arraste (ou use as setas) para mudar a ordem.
+- **Criar um widget seu**, sem programar:
+  - *Comando do Terminal*: mostra as 3 primeiras linhas do que ele imprime (ex.: `pmset -g batt | tail -1`), atualizando a cada N segundos enquanto a ilha está aberta;
+  - *Link*: botão que abre um site;
+  - *Abrir um app*: botão que abre um app pelo nome (ex.: `Notas`);
+  - *Texto fixo*: um recado seu.
+- Se a ilha ficar aberta, use o **×** do aviso ou **Ilha dinâmica > Recolher a ilha agora**.
+
+Widgets prontos:
 
 | Widget | O que mostra |
 |---|---|
@@ -87,6 +97,9 @@ Usa as mesmas chaves do Windows, mais estas:
 | `relogios` | Lisboa e Nova York | `{ "nome": "Tóquio", "fuso": "Asia/Tokyo" }` |
 | `ilha_texto_compacto` | `true` | Linha de status embaixo do notch |
 | `contador_na_barra` | `true` | Porcentagem ao lado do Claudinho na barra de menus |
+| `mostrar_personagem` | `true` | `false` esconde o Claudinho da ilha e da barra de menus |
+| `ilha_compacta_esquerda` | `"personagem"` | Lado esquerdo da ilha fechada: `personagem`, `relogio`, `bateria`, `clima`, `cpu` ou `nada` |
+| `widgets_personalizados` | 1 exemplo | `{ "nome": "Docker", "tipo": "comando", "valor": "docker ps -q \| wc -l", "intervalo_seg": 60 }` (tipos: `comando`, `link`, `app`, `texto`). Para aparecer, o id `custom:Nome` precisa estar em `ilha_widgets` (a janela faz isso sozinha) |
 
 Os arquivos de uso (`state.json`, `events.jsonl`, `log.txt`, `relatorio-checkup.html`...) ficam na mesma pasta.
 

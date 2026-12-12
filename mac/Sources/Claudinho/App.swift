@@ -10,6 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var island: IslandController!
     var input: InputController!
     var hotkey: Hotkey?
+    lazy var settings = SettingsController(brain: brain)
 
     func applicationDidFinishLaunching(_ n: Notification) {
         Log.write("Iniciado")
@@ -23,13 +24,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         brain.onUsageChanged = { [weak self] in self?.updateStatusItem() }
         brain.inputOpener = { [weak self] p in self?.openInput(p) }
         hotkey = Hotkey { [weak self] in self?.openInput() }
+        NotificationCenter.default.addObserver(forName: .claudinhoAppearanceChanged, object: nil, queue: .main) { [weak self] _ in self?.updateStatusItem() }
         updateStatusItem()
         brain.start()
-        Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in self?.updateStatusItem() }
+        repeatEvery( 60) { [weak self] in self?.updateStatusItem() }
         // demonstração (usada no CI para tirar fotos da ilha)
         if let demo = ProcessInfo.processInfo.environment["CLAUDINHO_DEMO"] {
             UserDefaults.standard.set(true, forKey: "boasVindas")
-            brain.cfg.setWidgets(HoverWidget.allCases)
+            brain.cfg.setWidgetIds(HoverWidget.allCases.map { $0.rawValue } + brain.cfg.customWidgets.map { $0.id })
+            if ProcessInfo.processInfo.environment["CLAUDINHO_SEM_PERSONAGEM"] != nil {
+                brain.cfg.set("mostrar_personagem", false); brain.cfg.set("ilha_compacta_esquerda", "relogio")
+            }
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
                 guard let b = self?.brain else { return }
                 switch demo {
@@ -43,7 +48,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if !UserDefaults.standard.bool(forKey: "boasVindas") {
             UserDefaults.standard.set(true, forKey: "boasVindas")
             brain.say("Oi! Eu sou o Claudinho e agora moro no seu Mac. Passe a seta em cima de mim para ver os detalhes, dois cliques para conversar, ou ⌃⌥C. No menu da barra, ligue os avisos do Claude Code.",
-                      mood: "dance", kind: "ok", sticky: true, title: "Olá!", hint: "clique para fechar")
+                      mood: "dance", kind: "ok", secs: 20, title: "Olá!", hint: "passe a seta ou clique para fechar")
         }
     }
 
@@ -51,9 +56,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func updateStatusItem() {
         guard let b = statusItem.button else { return }
-        let img = Mascot.image(moodFor(brain.five) == "exhausted" || moodFor(brain.five) == "tired" ? "yawn" : "happy", 0, skin: brain.skin)
-        img.size = NSSize(width: 18, height: 18)
-        b.image = img
+        if brain.cfg.showCharacter {
+            let img = Mascot.image(moodFor(brain.five) == "exhausted" || moodFor(brain.five) == "tired" ? "yawn" : "happy", 0, skin: brain.skin)
+            img.size = NSSize(width: 18, height: 18)
+            b.image = img
+        } else {
+            // sem o personagem: um ícone discreto do sistema (fica certo no modo claro e escuro)
+            let img = NSImage(systemSymbolName: "capsule.portrait.fill", accessibilityDescription: "Claudinho")
+            img?.isTemplate = true
+            b.image = img
+        }
         let t = brain.five.map { " \($0)%" } ?? " ?"
         var attrs: [NSAttributedString.Key: Any] = [.font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .semibold)]
         if let f = brain.five, f >= 70 { attrs[.foregroundColor] = f >= 90 ? NSColor.systemRed : NSColor.systemOrange }
@@ -108,7 +120,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         item(pomoTitle, menu) { if focusOn { b.stopPomodoro() } else { b.startPomodoro() } }
         menu.addItem(.separator())
 
-        // ---- ilha: o que aparece ao passar a seta ----
+        // ---- ilha: personagem e widgets ----
+        item("Personalizar a ilha (widgets e personagem)...", menu, key: ",") { [weak self] in self?.settings.show() }
+        item("Mostrar o Claudinho", menu, checked: cfg.showCharacter) { [weak self] in
+            cfg.toggle("mostrar_personagem"); b.objectWillChange.send(); self?.updateStatusItem()
+        }
         let isl = sub("Ilha dinâmica", menu)
         item("Mostrar a ilha no topo da tela", isl, checked: cfg.bool("ilha_dinamica")) { [weak self] in
             cfg.toggle("ilha_dinamica"); self?.island.setVisible(cfg.bool("ilha_dinamica"))
@@ -118,24 +134,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         item("Esconder em apps de tela cheia", isl, checked: cfg.bool("nao_perturbe_tela_cheia")) { [weak self] in cfg.toggle("nao_perturbe_tela_cheia"); self?.island.applySpaces() }
         isl.addItem(.separator())
         let hdr = NSMenuItem(title: "Ao passar a seta, mostrar:", action: nil, keyEquivalent: ""); hdr.isEnabled = false; isl.addItem(hdr)
-        let current = cfg.widgets
-        for w in HoverWidget.allCases {
-            item("   " + w.title, isl, checked: current.contains(w)) {
-                var list = cfg.widgets
-                if let i = list.firstIndex(of: w) { list.remove(at: i) } else { list.append(w) }
-                cfg.setWidgets(list); b.refreshAgenda(); b.objectWillChange.send()
+        let on = cfg.widgetIds
+        let all = HoverWidget.allCases.map { ($0.rawValue, $0.title) } + cfg.customWidgets.map { ($0.id, $0.nome) }
+        for (id, title) in all {
+            item("   " + title, isl, checked: on.contains(id)) {
+                var list = cfg.widgetIds
+                if let i = list.firstIndex(of: id) { list.remove(at: i) } else { list.append(id) }
+                cfg.setWidgetIds(list); b.widgetsChanged()
             }
         }
-        if current.count > 1 {
-            let order = sub("Mudar a ordem", isl)
-            for (i, w) in current.enumerated() {
-                let m = sub(w.title, order)
-                if i > 0 { item("Subir", m) { var l = cfg.widgets; l.swapAt(i, i - 1); cfg.setWidgets(l); b.objectWillChange.send() } }
-                if i < current.count - 1 { item("Descer", m) { var l = cfg.widgets; l.swapAt(i, i + 1); cfg.setWidgets(l); b.objectWillChange.send() } }
-            }
-        }
-        item("Restaurar widgets padrão", isl) { cfg.setWidgets(HoverWidget.defaults); b.objectWillChange.send() }
+        item("Restaurar widgets padrão", isl) { cfg.setWidgets(HoverWidget.defaults); b.widgetsChanged() }
         item("Ver a ilha aberta por 8 segundos", isl) { b.pin(8) }
+        item("Recolher a ilha agora", isl) { b.collapse() }
 
         menu.addItem(.separator())
         item("Pausas saudáveis (água, alongar, vista)", menu, checked: cfg.bool("pausas_saudaveis")) { cfg.toggle("pausas_saudaveis") }

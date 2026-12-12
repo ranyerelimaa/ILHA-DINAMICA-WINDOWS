@@ -89,6 +89,11 @@ final class Config {
         "ilha_dinamica": true,
         "ilha_noticias": true,
         "ilha_texto_compacto": true,
+        "mostrar_personagem": true,
+        "ilha_compacta_esquerda": "personagem",
+        "widgets_personalizados": [
+            ["nome": "IP do Mac na rede", "tipo": "comando", "valor": "ipconfig getifaddr en0 || ipconfig getifaddr en1", "intervalo_seg": 300],
+        ],
         "ilha_widgets": HoverWidget.defaults.map { $0.rawValue },
         "relogios": [["nome": "Lisboa", "fuso": "Europe/Lisbon"], ["nome": "Nova York", "fuso": "America/New_York"]],
         "contador_na_barra": true,
@@ -125,8 +130,40 @@ final class Config {
     func set(_ k: String, _ v: Any) { dict[k] = v; save() }
     func toggle(_ k: String) { set(k, !bool(k)) }
 
+    /// widgets prontos ligados (para saber o que atualizar)
     var widgets: [HoverWidget] { stringList("ilha_widgets").compactMap { HoverWidget(rawValue: $0) } }
     func setWidgets(_ w: [HoverWidget]) { set("ilha_widgets", w.map { $0.rawValue }) }
+
+    /// todos os widgets ligados, na ordem: prontos ("uso", "calendario"...) e os seus ("custom:Nome")
+    var widgetIds: [String] {
+        let customs = Set(customWidgets.map { "custom:" + $0.nome })
+        return stringList("ilha_widgets").filter { HoverWidget(rawValue: $0) != nil || customs.contains($0) }
+    }
+    func setWidgetIds(_ ids: [String]) { set("ilha_widgets", ids) }
+
+    var showCharacter: Bool { bool("mostrar_personagem") }
+
+    var customWidgets: [CustomWidget] {
+        dictList("widgets_personalizados").compactMap { d in
+            guard let n = d["nome"] as? String, !n.isEmpty else { return nil }
+            return CustomWidget(nome: n, tipo: (d["tipo"] as? String) ?? "texto", valor: (d["valor"] as? String) ?? "",
+                                intervalo: max(5, (d["intervalo_seg"] as? Int) ?? 60))
+        }
+    }
+    func setCustomWidgets(_ list: [CustomWidget]) {
+        set("widgets_personalizados", list.map { ["nome": $0.nome, "tipo": $0.tipo, "valor": $0.valor, "intervalo_seg": $0.intervalo] as [String: Any] })
+    }
+}
+
+/// Widget criado por você: "comando" (mostra a saída de um comando do Terminal), "link" (abre um site),
+/// "app" (abre um app pelo nome) ou "texto" (um recado fixo).
+struct CustomWidget: Equatable {
+    var nome: String
+    var tipo: String
+    var valor: String
+    var intervalo: Int
+    var id: String { "custom:" + nome }
+    static let tipos: [(String, String)] = [("comando", "Comando do Terminal"), ("link", "Link (site)"), ("app", "Abrir um app"), ("texto", "Texto fixo")]
 }
 
 struct Reminder {

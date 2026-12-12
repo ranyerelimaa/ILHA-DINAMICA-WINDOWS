@@ -52,6 +52,8 @@ final class Brain: ObservableObject {
     @Published var battery: SysInfo.Battery?
     @Published var heaviest: String?
     @Published var widgetsVersion = 0
+    @Published var customOutputs: [String: String] = [:]
+    private var customNext: [String: Date] = [:]
     @Published var notch = NotchGeometry.current()
 
     var mood: String { moodFor(five) }
@@ -92,12 +94,12 @@ final class Brain: ObservableObject {
 
     func start() {
         if usageSvc.cacheIsFresh, let u = usageSvc.current { showUsage(u, nil, initial: true) } else { usageSvc.refresh() }
-        Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in self?.step() }
-        Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { [weak self] _ in self?.usageSvc.refresh() }
-        Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.everySecond() }
-        Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in self?.everyHalfMinute() }
+        repeatEvery( 0.1) { [weak self] in self?.step() }
+        repeatEvery( 300) { [weak self] in self?.usageSvc.refresh() }
+        repeatEvery( 1) { [weak self] in self?.everySecond() }
+        repeatEvery( 30) { [weak self] in self?.everyHalfMinute() }
         readSecurity()
-        Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { [weak self] _ in self?.readSecurity() }
+        repeatEvery( 300) { [weak self] in self?.readSecurity() }
         _ = sys.cpu()
     }
 
@@ -115,7 +117,7 @@ final class Brain: ObservableObject {
     }
 
     private func everySecond() {
-        checkReminders(); checkPomodoro(); checkEvents()
+        checkReminders(); checkPomodoro(); checkEvents(); runCustomWidgets()
         if tick % 20 == 0 { cpu = sys.cpu(); ram = sys.ram() }
         if mode == .expanded && cfg.widgets.contains(.musica) {
             DispatchQueue.global(qos: .utility).async {
@@ -135,6 +137,27 @@ final class Brain: ObservableObject {
             DispatchQueue.main.async { self.heaviest = h }
         }
         refreshAgenda()
+    }
+
+    /// widgets seus do tipo "comando": roda enquanto a ilha está aberta (ou se ainda não tem resultado)
+    private func runCustomWidgets() {
+        let on = Set(cfg.widgetIds)
+        for w in cfg.customWidgets where w.tipo == "comando" && on.contains(w.id) {
+            guard mode == .expanded || customOutputs[w.id] == nil else { continue }
+            if let n = customNext[w.id], Date() < n { continue }
+            customNext[w.id] = Date().addingTimeInterval(Double(w.intervalo))
+            let id = w.id
+            Shell.runAsync("/bin/zsh", ["-lc", w.valor], timeout: 20) { code, out in
+                let txt = out.split(separator: "\n").prefix(3).joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+                self.customOutputs[id] = txt.isEmpty ? (code == 0 ? "(sem saída)" : "(o comando falhou: código \(code))") : txt
+            }
+        }
+    }
+
+    /// depois de mudar os widgets: refaz tudo
+    func widgetsChanged() {
+        customNext = [:]; customOutputs = [:]
+        refreshAgenda(); objectWillChange.send()
     }
 
     func refreshAgenda() {
@@ -158,6 +181,17 @@ final class Brain: ObservableObject {
         } else if hover && !over {
             hover = false; hoverUntil = Date().addingTimeInterval(0.4)
         }
+        updateMode()
+    }
+
+    /// fecha o aviso aberto (botão × ou clique)
+    func dismissFlash() {
+        flash = nil; showNextFlash(); updateMode()
+    }
+
+    /// recolhe a ilha na hora (menu "Recolher a ilha")
+    func collapse() {
+        flash = nil; flashQueue.removeAll(); pinUntil = .distantPast; hoverUntil = .distantPast; hover = false; suppressHover = true
         updateMode()
     }
 
