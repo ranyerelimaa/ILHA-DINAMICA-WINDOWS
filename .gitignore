@@ -10,3 +10,9 @@ checkup-memoria.json
 relatorio-checkup.html
 backups/
 tmp/
+
+# Mac (build)
+mac/.build/
+mac/dist/
+mac/build.log
+.DS_Store

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key><string>Claudinho</string>
+    <key>CFBundleDisplayName</key><string>Claudinho</string>
+    <key>CFBundleIdentifier</key><string>io.github.ranyerelimaa.claudinho</string>
+    <key>CFBundleExecutable</key><string>Claudinho</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleShortVersionString</key><string>1.0</string>
+    <key>CFBundleVersion</key><string>1</string>
+    <key>CFBundleIconFile</key><string>AppIcon</string>
+    <key>CFBundleDevelopmentRegion</key><string>pt-BR</string>
+    <key>LSMinimumSystemVersion</key><string>13.0</string>
+    <key>LSUIElement</key><true/>
+    <key>NSHighResolutionCapable</key><true/>
+    <key>NSCalendarsUsageDescription</key><string>O Claudinho mostra seus próximos eventos na ilha quando você passa a seta por cima.</string>
+    <key>NSCalendarsFullAccessUsageDescription</key><string>O Claudinho mostra seus próximos eventos na ilha quando você passa a seta por cima.</string>
+    <key>NSRemindersUsageDescription</key><string>O Claudinho mostra seus lembretes pendentes na ilha.</string>
+    <key>NSRemindersFullAccessUsageDescription</key><string>O Claudinho mostra seus lembretes pendentes na ilha.</string>
+    <key>NSAppleEventsUsageDescription</key><string>O Claudinho mostra e controla a música que está tocando no Música ou no Spotify.</string>
+</dict>
+</plist>

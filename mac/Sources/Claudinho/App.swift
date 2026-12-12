@@ -1,0 +1,196 @@
+import AppKit
+import ServiceManagement
+
+// App de barra de menus: contador de uso + menu do Claudinho (o mesmo menu do clique direito na ilha).
+
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
+    let brain = Brain()
+    var statusItem: NSStatusItem!
+    let menu = NSMenu()
+    var island: IslandController!
+    var input: InputController!
+    var hotkey: Hotkey?
+
+    func applicationDidFinishLaunching(_ n: Notification) {
+        Log.write("Iniciado")
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        statusItem.button?.imagePosition = .imageLeading
+        menu.delegate = self
+        statusItem.menu = menu
+        input = InputController(brain: brain)
+        island = IslandController(brain: brain, menu: menu) { [weak self] in self?.openInput() }
+        island.setVisible(brain.cfg.bool("ilha_dinamica"))
+        brain.onUsageChanged = { [weak self] in self?.updateStatusItem() }
+        brain.inputOpener = { [weak self] p in self?.openInput(p) }
+        hotkey = Hotkey { [weak self] in self?.openInput() }
+        updateStatusItem()
+        brain.start()
+        Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in self?.updateStatusItem() }
+        // demonstração (usada no CI para tirar fotos da ilha)
+        if let demo = ProcessInfo.processInfo.environment["CLAUDINHO_DEMO"] {
+            UserDefaults.standard.set(true, forKey: "boasVindas")
+            brain.cfg.setWidgets(HoverWidget.allCases)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+                guard let b = self?.brain else { return }
+                switch demo {
+                case "expanded": b.pin(9999)
+                case "notif": b.say("Corrigi o bug do login e rodei os testes: 42 passaram. Também deixei um comentário explicando a mudança no arquivo auth.ts.",
+                                    mood: "dance", kind: "ok", sticky: true, title: "Pronto, chefe! O Claude terminou.")
+                default: break
+                }
+            }
+        }
+        if !UserDefaults.standard.bool(forKey: "boasVindas") {
+            UserDefaults.standard.set(true, forKey: "boasVindas")
+            brain.say("Oi! Eu sou o Claudinho e agora moro no seu Mac. Passe a seta em cima de mim para ver os detalhes, dois cliques para conversar, ou ⌃⌥C. No menu da barra, ligue os avisos do Claude Code.",
+                      mood: "dance", kind: "ok", sticky: true, title: "Olá!", hint: "clique para fechar")
+        }
+    }
+
+    func openInput(_ prefill: String = "") { input.open(prefill) }
+
+    func updateStatusItem() {
+        guard let b = statusItem.button else { return }
+        let img = Mascot.image(moodFor(brain.five) == "exhausted" || moodFor(brain.five) == "tired" ? "yawn" : "happy", 0, skin: brain.skin)
+        img.size = NSSize(width: 18, height: 18)
+        b.image = img
+        let t = brain.five.map { " \($0)%" } ?? " ?"
+        var attrs: [NSAttributedString.Key: Any] = [.font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .semibold)]
+        if let f = brain.five, f >= 70 { attrs[.foregroundColor] = f >= 90 ? NSColor.systemRed : NSColor.systemOrange }
+        b.attributedTitle = brain.cfg.bool("contador_na_barra") ? NSAttributedString(string: t, attributes: attrs) : NSAttributedString(string: "")
+        var tip = brain.five.map { "Claude 5h: \($0)% (renova \(formatReset(brain.fiveReset)))" } ?? "Claude: \(brain.usageNote)"
+        if let w = brain.week { tip += "\nSemana: \(w)% (renova \(formatReset(brain.weekReset)))" }
+        if !brain.usageNote.isEmpty && brain.five != nil { tip += "\n\(brain.usageNote)" }
+        b.toolTip = tip
+    }
+
+    // ================= Menu =================
+    func menuNeedsUpdate(_ menu: NSMenu) { buildMenu() }
+
+    private func item(_ title: String, _ menu: NSMenu, checked: Bool = false, key: String = "", _ act: @escaping () -> Void) {
+        let it = ClosureMenuItem(title: title, action: act, key: key)
+        it.state = checked ? .on : .off
+        menu.addItem(it)
+    }
+    private func sub(_ title: String, _ menu: NSMenu) -> NSMenu {
+        let it = NSMenuItem(title: title, action: nil, keyEquivalent: ""); let m = NSMenu(); it.submenu = m; menu.addItem(it); return m
+    }
+
+    func buildMenu() {
+        menu.removeAllItems()
+        let b = brain, cfg = brain.cfg
+        let head = NSMenuItem(title: b.five.map { "Claude 5h: \($0)% · semana: \(b.week.map { "\($0)%" } ?? "--")" } ?? "Claude: \(b.usageNote.isEmpty ? "carregando..." : b.usageNote)", action: nil, keyEquivalent: "")
+        head.isEnabled = false; menu.addItem(head)
+        menu.addItem(.separator())
+        item("Falar com o Claudinho...   (⌃⌥C)", menu) { [weak self] in self?.openInput() }
+        item("Abrir o Claude", menu) { b.openClaude() }
+        item("Testar alerta (exemplo)", menu) {
+            b.say("Isto é um teste de alerta! É assim que eu te chamo quando o Claude precisa de você ou um lembrete vence.", mood: "surprise", kind: "warn", urgent: true, hint: "clique para fechar")
+        }
+        menu.addItem(.separator())
+        let clip = sub("Texto copiado", menu)
+        for (k, t) in [("resumir", "Resumir"), ("traduzir", "Traduzir (PT ↔ EN)"), ("corrigir", "Corrigir"), ("formal", "Deixar formal"), ("explicar", "Explicar")] {
+            item(t, clip) { b.clipAction(k) }
+        }
+        let rot = sub("Rotinas", menu)
+        for r in cfg.dictList("rotinas") {
+            let nome = (r["nome"] as? String) ?? "", pedido = (r["pedido"] as? String) ?? ""
+            if !nome.isEmpty { item(nome, rot) { b.runRoutine(pedido, nome) } }
+        }
+        rot.addItem(.separator())
+        item("Editar rotinas...", rot) { Self.openConfig() }
+        let rem = sub("Lembretes", menu)
+        item("Novo lembrete...", rem) { [weak self] in self?.openInput("me lembra em 10 min de ") }
+        item("Ver lembretes", rem) { b.showReminders() }
+        item("Apagar todos", rem) { b.clearReminders() }
+        let focusOn = b.pomo.phase == "focus" || b.pomo.phase == "break"
+        let pomoTitle = b.pomo.phase == "focus" ? "Parar foco (faltam \(Int(ceil(b.pomo.until.timeIntervalSinceNow / 60))) min)" : (b.pomo.phase == "break" ? "Parar foco (em pausa)" : "Iniciar foco (\(cfg.int("pomodoro_foco_min")) min)")
+        item(pomoTitle, menu) { if focusOn { b.stopPomodoro() } else { b.startPomodoro() } }
+        menu.addItem(.separator())
+
+        // ---- ilha: o que aparece ao passar a seta ----
+        let isl = sub("Ilha dinâmica", menu)
+        item("Mostrar a ilha no topo da tela", isl, checked: cfg.bool("ilha_dinamica")) { [weak self] in
+            cfg.toggle("ilha_dinamica"); self?.island.setVisible(cfg.bool("ilha_dinamica"))
+        }
+        item("Texto embaixo do notch (status, dicas, notícias)", isl, checked: cfg.bool("ilha_texto_compacto")) { cfg.toggle("ilha_texto_compacto"); b.objectWillChange.send() }
+        item("Notícias locais na rotação", isl, checked: cfg.bool("ilha_noticias")) { cfg.toggle("ilha_noticias"); b.feeds.resetNews() }
+        item("Esconder em apps de tela cheia", isl, checked: cfg.bool("nao_perturbe_tela_cheia")) { [weak self] in cfg.toggle("nao_perturbe_tela_cheia"); self?.island.applySpaces() }
+        isl.addItem(.separator())
+        let hdr = NSMenuItem(title: "Ao passar a seta, mostrar:", action: nil, keyEquivalent: ""); hdr.isEnabled = false; isl.addItem(hdr)
+        let current = cfg.widgets
+        for w in HoverWidget.allCases {
+            item("   " + w.title, isl, checked: current.contains(w)) {
+                var list = cfg.widgets
+                if let i = list.firstIndex(of: w) { list.remove(at: i) } else { list.append(w) }
+                cfg.setWidgets(list); b.refreshAgenda(); b.objectWillChange.send()
+            }
+        }
+        if current.count > 1 {
+            let order = sub("Mudar a ordem", isl)
+            for (i, w) in current.enumerated() {
+                let m = sub(w.title, order)
+                if i > 0 { item("Subir", m) { var l = cfg.widgets; l.swapAt(i, i - 1); cfg.setWidgets(l); b.objectWillChange.send() } }
+                if i < current.count - 1 { item("Descer", m) { var l = cfg.widgets; l.swapAt(i, i + 1); cfg.setWidgets(l); b.objectWillChange.send() } }
+            }
+        }
+        item("Restaurar widgets padrão", isl) { cfg.setWidgets(HoverWidget.defaults); b.objectWillChange.send() }
+        item("Ver a ilha aberta por 8 segundos", isl) { b.pin(8) }
+
+        menu.addItem(.separator())
+        item("Pausas saudáveis (água, alongar, vista)", menu, checked: cfg.bool("pausas_saudaveis")) { cfg.toggle("pausas_saudaveis") }
+        item("Avisar quando o Claude terminar", menu, checked: cfg.bool("avisar_tarefas_claude")) { cfg.toggle("avisar_tarefas_claude") }
+        item("Ligar avisos do Claude Code (hooks)", menu) { b.say(Hook.install(), kind: "ok", secs: 8) }
+        let sec = sub("Segurança e manutenção", menu)
+        item("Fazer checkup agora", sec) { b.startCheckup(manual: true) }
+        item("Ver último relatório", sec) { b.openReport() }
+        item("Limpar arquivos temporários", sec) { b.startCleanup() }
+        item("Abrir Privacidade e Segurança", sec) { b.runAction("security") }
+        sec.addItem(.separator())
+        item("Checkup automático todo dia", sec, checked: cfg.bool("checkup_diario")) { cfg.toggle("checkup_diario") }
+        let skin = sub("Skin", menu)
+        let sel = cfg.string("skin", "auto")
+        item("Automática (datas comemorativas)", skin, checked: sel == "auto" || sel.isEmpty) { [weak self] in self?.setSkin("auto") }
+        skin.addItem(.separator())
+        for (k, name) in Calendar2.skinNames { item(name, skin, checked: sel == k) { [weak self] in self?.setSkin(k) } }
+        skin.addItem(.separator())
+        item("Sem skin", skin, checked: sel == "nenhuma") { [weak self] in self?.setSkin("nenhuma") }
+        let conf = sub("Configurações", menu)
+        item("Abrir arquivo de configurações", conf) { Self.openConfig() }
+        item("Recarregar configurações", conf) { [weak self] in cfg.load(); b.updateSkin(); self?.island.applySpaces(); b.say("Configurações recarregadas!", secs: 3) }
+        item("Mostrar contador na barra de menus", conf, checked: cfg.bool("contador_na_barra")) { [weak self] in cfg.toggle("contador_na_barra"); self?.updateStatusItem() }
+        let login = SMAppService.mainApp.status == .enabled
+        item("Abrir junto com o Mac", conf, checked: login) {
+            do { if login { try SMAppService.mainApp.unregister() } else { try SMAppService.mainApp.register() } }
+            catch { b.say("Não consegui mudar isso: \(error.localizedDescription). Coloque o app na pasta Aplicativos e tente de novo.", mood: "surprise", secs: 8) }
+        }
+        item("Abrir pasta de dados", conf) { NSWorkspace.shared.open(Paths.dataDir) }
+        menu.addItem(.separator())
+        item("Atualizar uso agora", menu) { b.usageSvc.refresh() }
+        item("Abrir página de uso", menu) { b.runAction("usage") }
+        item("Sair", menu, key: "q") { NSApp.terminate(nil) }
+    }
+
+    private func setSkin(_ s: String) {
+        brain.cfg.set("skin", s); brain.updateSkin(); updateStatusItem()
+        let msg = s == "nenhuma" ? "Voltei ao normal!" : (s == "auto" ? "Agora eu troco de roupa sozinho nas datas comemorativas!" : (Calendar2.skinPhrases[s]?.randomElement() ?? "Gostou?"))
+        brain.say(msg, mood: "love", secs: 4)
+    }
+
+    static func openConfig() {
+        NSWorkspace.shared.open([Paths.config], withApplicationAt: URL(fileURLWithPath: "/System/Applications/TextEdit.app"), configuration: NSWorkspace.OpenConfiguration())
+    }
+
+    func applicationWillTerminate(_ n: Notification) { brain.sys.keepAwake(false); Log.write("Encerrado") }
+}
+
+final class ClosureMenuItem: NSMenuItem {
+    private let closure: () -> Void
+    init(title: String, action: @escaping () -> Void, key: String = "") {
+        closure = action
+        super.init(title: title, action: #selector(run), keyEquivalent: key)
+        target = self
+    }
+    required init(coder: NSCoder) { fatalError() }
+    @objc private func run() { closure() }
+}

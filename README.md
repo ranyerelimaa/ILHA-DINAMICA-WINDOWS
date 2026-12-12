@@ -4,6 +4,8 @@ Assistente pessoal para Windows 11, feito em **Windows PowerShell 5.1 + WinForms
 Mostra o uso do plano do Claude, avisa quando o Claude termina uma tarefa, exibe notificações do Windows
 e cuida da segurança do PC, tudo numa **ilha dinâmica** no topo da tela (estilo Mac) com o mascote **Claudinho** em pixel art.
 
+> **Tem Mac?** Existe uma versão nativa para macOS (Swift, barra de menus + ilha no notch) na pasta [`mac/`](mac/LEIA-ME.md).
+
 ---
 
 ## Arquivos

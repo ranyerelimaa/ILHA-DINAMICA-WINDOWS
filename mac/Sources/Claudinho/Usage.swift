@@ -1,0 +1,127 @@
+import Foundation
+
+// Uso do plano do Claude (limite de 5h e semanal), lido com o login do Claude Code.
+// No Mac, o Claude Code guarda o login no Chaves (Keychain), item "Claude Code-credentials".
+
+struct UsageInfo {
+    var five: Int?
+    var week: Int?
+    var fiveReset: Date?
+    var weekReset: Date?
+    var savedAt: Date
+}
+
+final class UsageService {
+    private(set) var current: UsageInfo?
+    private(set) var error: String?
+    private var renewing = false
+    private var lastRenew = Date.distantPast
+    private var fetching = false
+    var onUpdate: ((UsageInfo?, String?) -> Void)?
+
+    private static let url = URL(string: "https://api.anthropic.com/api/oauth/usage")!
+
+    init() {
+        if let c = readJSON(Paths.cache) as? [String: Any], let u = UsageService.parse(c["usage"]),
+           let s = c["savedAt"] as? Double {
+            current = UsageInfo(five: u.five, week: u.week, fiveReset: u.fiveReset, weekReset: u.weekReset, savedAt: Date(timeIntervalSince1970: s))
+        }
+    }
+
+    var cacheIsFresh: Bool { (current.map { Date().timeIntervalSince($0.savedAt) < 240 }) ?? false }
+
+    /// Lê o login (Chaves primeiro; depois ~/.claude/.credentials.json)
+    private static func readCreds() -> [String: Any]? {
+        let r = Shell.run("/usr/bin/security", ["find-generic-password", "-s", "Claude Code-credentials", "-w"], timeout: 20)
+        if r.0 == 0, let d = r.1.trimmingCharacters(in: .whitespacesAndNewlines).data(using: .utf8),
+           let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any], let o = j["claudeAiOauth"] as? [String: Any] {
+            return o
+        }
+        if let j = readJSON(Paths.claudeCredsFile) as? [String: Any], let o = j["claudeAiOauth"] as? [String: Any] { return o }
+        return nil
+    }
+
+    private static let isoFrac: ISO8601DateFormatter = { let f = ISO8601DateFormatter(); f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]; return f }()
+    private static let iso: ISO8601DateFormatter = { let f = ISO8601DateFormatter(); f.formatOptions = [.withInternetDateTime]; return f }()
+    static func parseDate(_ v: Any?) -> Date? {
+        guard let s = v as? String else { return nil }
+        return isoFrac.date(from: s) ?? iso.date(from: s)
+    }
+    static func parse(_ any: Any?) -> UsageInfo? {
+        guard let u = any as? [String: Any] else { return nil }
+        let f = u["five_hour"] as? [String: Any], w = u["seven_day"] as? [String: Any]
+        func pct(_ d: [String: Any]?) -> Int? { (d?["utilization"] as? NSNumber).map { Int(($0.doubleValue).rounded()) } }
+        return UsageInfo(five: pct(f), week: pct(w), fiveReset: parseDate(f?["resets_at"]), weekReset: parseDate(w?["resets_at"]), savedAt: Date())
+    }
+
+    func refresh() {
+        if fetching { return }
+        fetching = true
+        DispatchQueue.global(qos: .utility).async {
+            let creds = UsageService.readCreds()
+            DispatchQueue.main.async { self.fetch(creds) }
+        }
+    }
+
+    private func fetch(_ creds: [String: Any]?) {
+        guard let c = creds, let token = c["accessToken"] as? String else {
+            fetching = false; fail("NOLOGIN"); return
+        }
+        let now = Date().timeIntervalSince1970 * 1000
+        if let exp = (c["expiresAt"] as? NSNumber)?.doubleValue, exp < now + 60_000 {
+            fetching = false; renew(); fail("Renovando o login..."); return
+        }
+        var req = URLRequest(url: UsageService.url, timeoutInterval: 20)
+        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        req.setValue("oauth-2025-04-20", forHTTPHeaderField: "anthropic-beta")
+        URLSession.shared.dataTask(with: req) { data, resp, err in
+            DispatchQueue.main.async {
+                self.fetching = false
+                let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+                if code == 401 { self.renew(); self.fail("Renovando o login..."); return }
+                if code == 429 { self.fail("Muitas consultas, já já tento de novo"); return }
+                guard err == nil, code == 200, let data = data, let j = try? JSONSerialization.jsonObject(with: data),
+                      let u = UsageService.parse(j) else {
+                    self.fail(err?.localizedDescription ?? "HTTP \(code)"); return
+                }
+                writeJSON(["savedAt": Date().timeIntervalSince1970, "usage": j], to: Paths.cache)
+                self.current = u; self.error = nil
+                self.onUpdate?(u, nil)
+            }
+        }.resume()
+    }
+
+    private func fail(_ msg: String) {
+        Log.write("Falha ao atualizar o uso: \(msg)")
+        error = msg
+        onUpdate?(msg == "NOLOGIN" ? nil : current, msg)
+    }
+
+    /// Renova o login pedindo ao próprio Claude Code (mensagem mínima no Haiku), sem travar a tela.
+    private func renew() {
+        if renewing || Date().timeIntervalSince(lastRenew) < 30 * 60 { return }
+        renewing = true; lastRenew = Date()
+        Log.write("Renovando login pelo Claude Code...")
+        Shell.claude(["-p", "ok", "--model", "haiku"], input: "", timeout: 120) { _, _ in
+            self.renewing = false
+            self.refresh()
+        }
+    }
+}
+
+func formatReset(_ d: Date?) -> String {
+    guard let d = d else { return "em breve" }
+    let s = d.timeIntervalSinceNow
+    if s < 60 { return "em instantes" }
+    let h = Int(s / 3600), m = Int(s.truncatingRemainder(dividingBy: 3600) / 60)
+    if h >= 24 { return "em \(h / 24)d \(h % 24)h" }
+    if h >= 1 { return String(format: "em %dh%02d", h, m) }
+    return "em \(Int(s / 60)) min"
+}
+
+/// Humor pelo limite de 5h: quanto mais perto do limite, mais cansado.
+func moodFor(_ five: Int?) -> String {
+    guard let f = five else { return "unknown" }
+    if f < 50 { return "happy" } else if f < 70 { return "focus" } else if f < 85 { return "sleepy" } else if f < 95 { return "tired" }
+    return "exhausted"
+}

@@ -1,0 +1,80 @@
+name: Claudinho para Mac
+
+on:
+  push:
+    paths: ["mac/**", ".github/workflows/mac.yml"]
+  pull_request:
+    paths: ["mac/**", ".github/workflows/mac.yml"]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Compilar (Apple Silicon + Intel)
+        working-directory: mac
+        run: |
+          set -o pipefail
+          ARCHS="arm64 x86_64" ./build.sh 2>&1 | tee build.log
+
+      - name: Mostrar erros de compilação
+        if: failure()
+        working-directory: mac
+        run: |
+          grep -E ": (error|warning: unre)" build.log | sed -E 's#^.*/mac/##' | sort -u | head -60 > errors.txt || true
+          if [ -s errors.txt ]; then
+            msg=$(awk '{printf "%s%%0A", $0}' errors.txt)
+            echo "::error title=Erros de compilação::${msg}"
+          else
+            tail -40 build.log | awk '{printf "%s%%0A", $0}' | sed 's/^/::error title=Fim do log::/'
+          fi
+
+      - name: Testar (sem abrir janela)
+        working-directory: mac
+        run: |
+          APP=dist/Claudinho.app/Contents/MacOS/Claudinho
+          $APP --autoteste | tee autoteste.txt
+          echo "::notice title=Autoteste::$(awk '{printf "%s%%0A", $0}' autoteste.txt)"
+          # hook: grava o evento no events.jsonl
+          echo '{"session_id":"t1","cwd":"/tmp/projeto","last_assistant_message":"**Pronto!** Corrigi o bug."}' | $APP --hook stop
+          tail -1 "$HOME/Library/Application Support/Claudinho/events.jsonl"
+          # abre o app de verdade por 15 s e confere se não caiu
+          $APP & PID=$!
+          sleep 15
+          if kill -0 $PID 2>/dev/null; then echo "App rodando há 15 s"; kill $PID; else echo "::error::O app fechou sozinho"; exit 1; fi
+          echo "::notice title=Log do app::$(awk '{printf "%s%%0A", $0}' "$HOME/Library/Application Support/Claudinho/log.txt")"
+
+      - name: Foto da ilha (compacta)
+        working-directory: mac
+        continue-on-error: true
+        if: contains(github.event.head_commit.message, '[fotos]')
+        run: ./ci-foto.sh compacta "CLAUDINHO_DEMO=compact"
+
+      - name: Foto da ilha (aberta)
+        working-directory: mac
+        continue-on-error: true
+        if: contains(github.event.head_commit.message, '[fotos]')
+        run: ./ci-foto.sh aberta "CLAUDINHO_DEMO=expanded"
+
+      - name: Foto da ilha (aviso)
+        working-directory: mac
+        continue-on-error: true
+        if: contains(github.event.head_commit.message, '[fotos]')
+        run: ./ci-foto.sh aviso "CLAUDINHO_DEMO=notif"
+
+      - name: Foto da ilha (notch)
+        working-directory: mac
+        continue-on-error: true
+        if: contains(github.event.head_commit.message, '[fotos]')
+        run: ./ci-foto.sh notch "CLAUDINHO_DEMO=expanded CLAUDINHO_NOTCH=200x32"
+
+      - name: Empacotar
+        working-directory: mac/dist
+        run: ditto -c -k --keepParent Claudinho.app Claudinho-mac.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Claudinho-mac
+          path: mac/dist/Claudinho-mac.zip
