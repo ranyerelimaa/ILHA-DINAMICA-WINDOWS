@@ -150,6 +150,7 @@ final class Config {
         "ilha_widgets": HoverWidget.defaults.map { $0.rawValue },
         "relogios": [["nome": "Lisboa", "fuso": "Europe/Lisbon"], ["nome": "Nova York", "fuso": "America/New_York"]],
         "contador_na_barra": true,
+        "mostrar_icone_barra": true,
         "rotinas": [
             ["nome": "Revisar meu código", "pedido": "Revise o código que eu alterei hoje e aponte possíveis bugs"],
             ["nome": "Planejar meu dia", "pedido": "Me ajude a organizar as tarefas de hoje por prioridade"],

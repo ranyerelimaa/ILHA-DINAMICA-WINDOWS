@@ -170,7 +170,11 @@ struct GeneralPane: View {
                     do { if v { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() } ; login = v }
                     catch { m.brain.say("Não consegui mudar isso: \(error.localizedDescription). Coloque o app na pasta Aplicativos e tente de novo.", mood: "surprise", secs: 8) }
                 }))
-                Toggle("Mostrar o contador de uso na barra de menus", isOn: m.bool("contador_na_barra"))
+                Toggle("Mostrar o ícone na barra de menus", isOn: m.bool("mostrar_icone_barra"))
+                if !m.cfg.bool("mostrar_icone_barra") {
+                    footnote("Para abrir o menu: passe a seta na ilha e clique na engrenagem, ou clique com o botão direito na ilha.")
+                }
+                Toggle("Mostrar o contador de uso na barra de menus", isOn: m.bool("contador_na_barra")).disabled(!m.cfg.bool("mostrar_icone_barra"))
             }
             Section {
                 Toggle("Avisar quando o Claude terminar uma tarefa", isOn: m.bool("avisar_tarefas_claude"))
