@@ -65,6 +65,7 @@ jobs:
             echo "::notice title=Seta a ${y} pt do topo::$r"
           done
           kill $PID 2>/dev/null || true
+          $APP --seta-no-topo 600   # tira a seta de cima da ilha (senão as fotos da ilha fechada saem abertas)
           if [ $ok_topo = 1 ]; then echo "::notice title=Teste da seta::a ilha abriu com a seta no alto da tela"; else echo "::error title=Teste da seta::a ilha NÃO abriu com a seta no alto da tela"; exit 1; fi
 
       - name: Foto da ilha (seta em cima)
