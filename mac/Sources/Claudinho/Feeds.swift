@@ -204,3 +204,37 @@ enum Music {
         Shell.runAsync("/usr/bin/osascript", ["-e", "tell application \"\(name)\" to \(cmd)"], timeout: 5) { _, _ in }
     }
 }
+
+/// Equivalentes aos widgets padrão do Mac que dão para ler de fora: Atalhos e Notas.
+/// (O macOS não deixa um app mostrar dentro dele os widgets de outros apps.)
+enum MacApps {
+    /// nomes dos atalhos do app Atalhos (comando `shortcuts`, vem com o macOS 12+)
+    static func shortcuts() -> [String] {
+        let r = Shell.run("/usr/bin/shortcuts", ["list"], timeout: 10)
+        guard r.0 == 0 else { return [] }
+        return r.1.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+    }
+
+    static func runShortcut(_ name: String, done: @escaping (Bool) -> Void) {
+        Shell.runAsync("/usr/bin/shortcuts", ["run", name], timeout: 120) { code, _ in done(code == 0) }
+    }
+
+    /// as 3 notas mais recentes do app Notas (o macOS pede permissão na primeira vez)
+    static func recentNotes() -> (notes: [String], error: String?) {
+        let script = """
+        tell application "Notes"
+          set r to {}
+          set c to count of notes
+          if c > 3 then set c to 3
+          repeat with i from 1 to c
+            set end of r to name of note i
+          end repeat
+          set AppleScript's text item delimiters to linefeed
+          return r as text
+        end tell
+        """
+        let r = Shell.run("/usr/bin/osascript", ["-e", script], timeout: 15)
+        if r.0 != 0 { return ([], "Libere em Ajustes do Sistema > Privacidade > Automação > Claudinho > Notas") }
+        return (r.1.split(separator: "\n").map(String.init).filter { !$0.isEmpty }, nil)
+    }
+}

@@ -54,6 +54,26 @@ if let i = args.firstIndex(of: "--seta-no-topo") {
     CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: p, mouseButton: .left)?.post(tap: .cghidEventTap)
     exit(0)
 }
+if let i = args.firstIndex(of: "--icone-barra"), i + 1 < args.count {
+    // prévia do ícone da barra sem o personagem (usada no CI): 3 tamanhos de uso, ampliado 6x, fundo claro e escuro
+    let pcts: [Int?] = [nil, 35, 80, 95]
+    let scale: CGFloat = 6, cell: CGFloat = 18 * scale + 24
+    let out = NSImage(size: NSSize(width: cell * CGFloat(pcts.count), height: cell * 2), flipped: false) { _ in
+        for (row, dark) in [true, false].enumerated() {
+            (dark ? NSColor(white: 0.12, alpha: 1) : NSColor(white: 0.94, alpha: 1)).setFill()
+            NSRect(x: 0, y: CGFloat(row) * cell, width: cell * CGFloat(pcts.count), height: cell).fill()
+            for (k, p) in pcts.enumerated() {
+                let ic = AppDelegate.sparkIcon(five: p)
+                ic.draw(in: NSRect(x: CGFloat(k) * cell + 12, y: CGFloat(row) * cell + 12, width: 18 * scale, height: 18 * scale))
+            }
+        }
+        return true
+    }
+    if let tiff = out.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff) {
+        try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: args[i + 1]))
+    }
+    exit(0)
+}
 if args.contains("--instalar-hooks") {
     print(Hook.install())
     exit(0)
