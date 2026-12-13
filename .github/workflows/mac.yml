@@ -1,4 +1,4 @@
-name: Claudinho para Mac
+name: notchbad para Mac
 
 on:
   push:
@@ -34,7 +34,7 @@ jobs:
       - name: Testar (sem abrir janela)
         working-directory: mac
         run: |
-          APP=dist/Claudinho.app/Contents/MacOS/Claudinho
+          APP=dist/notchbad.app/Contents/MacOS/Claudinho
           $APP --autoteste | tee autoteste.txt
           echo "::notice title=Autoteste::$(awk '{printf "%s%%0A", $0}' autoteste.txt)"
           # hook: grava o evento no events.jsonl
@@ -49,7 +49,7 @@ jobs:
       - name: Teste da seta (a ilha abre ao passar a seta?)
         working-directory: mac
         run: |
-          APP=dist/Claudinho.app/Contents/MacOS/Claudinho
+          APP=dist/notchbad.app/Contents/MacOS/Claudinho
           LOG="$HOME/Library/Application Support/Claudinho/log.txt"
           : > "$LOG"
           CLAUDINHO_NOTCH=200x32 $APP & PID=$!
@@ -76,6 +76,23 @@ jobs:
           kill $PID 2>/dev/null || true
           $APP --seta-no-topo 600   # tira a seta de cima da ilha (senão as fotos da ilha fechada saem abertas)
           if [ $ok_topo = 1 ]; then echo "::notice title=Teste da seta::a ilha abriu com a seta no alto da tela"; else echo "::error title=Teste da seta::a ilha NÃO abriu com a seta no alto da tela"; exit 1; fi
+
+      - name: Teste da edição (a ilha trava ao editar?)
+        working-directory: mac
+        run: |
+          APP=dist/notchbad.app/Contents/MacOS/Claudinho
+          for cen in "parada" "seta"; do
+            CLAUDINHO_DEMO=editing CLAUDINHO_NOTCH=200x32 CLAUDINHO_SEM_PERSONAGEM=1 $APP & PID=$!
+            sleep 6
+            if [ $cen = seta ]; then $APP --seta-no-topo 60; sleep 1; $APP --seta-no-topo 120 40; fi
+            sleep 4
+            cpu=$(ps -o %cpu= -p $PID | tr -d ' ')
+            sample $PID 3 -file "sample-$cen.txt" >/dev/null 2>&1 || true
+            top=$(awk '/Thread_.*main-thread|DispatchQueue_1: com.apple.main-thread/{f=1} f' "sample-$cen.txt" | grep -E '^ +[+!:| ]*[0-9]+ ' | head -60 | sed -E 's/\(in [^)]*\)//; s/ +/ /g' | awk '{printf "%s%%0A", $0}')
+            echo "::notice title=Edição ($cen): CPU ${cpu}%::$(echo "$top" | cut -c1-3800)"
+            kill $PID 2>/dev/null; sleep 1
+          done
+          $APP --seta-no-topo 600
 
       - name: Foto da ilha (seta em cima)
         working-directory: mac
@@ -146,7 +163,7 @@ jobs:
         continue-on-error: true
         if: contains(github.event.head_commit.message, '[fotos-ajustes]')
         run: |
-          dist/Claudinho.app/Contents/MacOS/Claudinho --icone-barra foto-icone.png
+          dist/notchbad.app/Contents/MacOS/Claudinho --icone-barra foto-icone.png
           sips -s format jpeg -s formatOptions 70 foto-icone.png --out foto-icone.jpg >/dev/null
           base64 -i foto-icone.jpg | tr -d '\n' > b64.txt; split -b 4000 b64.txt part-
           n=0; for p in part-*; do n=$((n+1)); [ $n -le 10 ] && echo "::notice title=foto-icone-$n::$(cat "$p")"; done; rm -f part-* b64.txt
@@ -177,9 +194,9 @@ jobs:
 
       - name: Empacotar
         working-directory: mac/dist
-        run: ditto -c -k --keepParent Claudinho.app Claudinho-mac.zip
+        run: ditto -c -k --keepParent notchbad.app notchbad-mac.zip
 
       - uses: actions/upload-artifact@v4
         with:
-          name: Claudinho-mac
-          path: mac/dist/Claudinho-mac.zip
+          name: notchbad-mac
+          path: mac/dist/notchbad-mac.zip

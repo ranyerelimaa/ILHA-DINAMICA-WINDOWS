@@ -1,4 +1,6 @@
-# Claudinho para Mac
+# notchbad (ex-Claudinho) para Mac
+
+O app se chama **notchbad**. O personagem em pixel art continua sendo o Claudinho.
 
 Versão nativa para macOS (13 Ventura ou mais novo), feita em **Swift + SwiftUI**.
 É um app de **barra de menus** (sem ícone no Dock) com a **ilha dinâmica** em volta do notch do MacBook
@@ -11,10 +13,10 @@ A versão Windows continua na raiz do repositório, sem mudanças.
 ## Instalar
 
 ### Opção 1: baixar pronto (sem instalar nada)
-1. No GitHub, abra **Actions > Claudinho para Mac**, clique na execução mais recente e baixe o artefato **Claudinho-mac**.
-2. Descompacte e arraste o `Claudinho.app` para **Aplicativos**.
+1. No GitHub, abra **Actions > notchbad para Mac**, clique na execução mais recente e baixe o artefato **notchbad-mac**.
+2. Descompacte e arraste o `notchbad.app` para **Aplicativos**.
 3. Como o app não é assinado pela Apple, na primeira vez: clique com o botão direito no app > **Abrir** > **Abrir**.
-   (Se aparecer "está danificado", rode no Terminal: `xattr -dr com.apple.quarantine /Applications/Claudinho.app`.)
+   (Se aparecer "está danificado", rode no Terminal: `xattr -dr com.apple.quarantine /Applications/notchbad.app`.)
 
 ### Opção 2: compilar no seu Mac
 ```bash
@@ -24,11 +26,11 @@ cd mac
 ```
 
 ### Depois de abrir
-1. Faça login uma vez no Claude Code (`claude` e depois `/login`). O Claudinho lê o login guardado no **Chaves** (Keychain).
+1. Faça login uma vez no Claude Code (`claude` e depois `/login`). O notchbad lê o login guardado no **Chaves** (Keychain).
    Na primeira leitura o macOS pergunta se o `security` pode acessar o item "Claude Code-credentials": clique em **Sempre permitir**.
 2. No menu da barra (o Claudinho com a porcentagem), clique em **Ligar avisos do Claude Code (hooks)**.
    Isso grava os hooks em `~/.claude/settings.json` (com backup em `settings.backup-claudinho.json`).
-3. Em **Configurações > Abrir junto com o Mac**, deixe o Claudinho abrir sozinho no login.
+3. Em **Configurações > Abrir junto com o Mac**, deixe o notchbad abrir sozinho no login.
 
 ---
 
@@ -44,7 +46,7 @@ cd mac
 - Arraste um arquivo para a ilha para o Claude resumir.
 - Some sozinha nos apps em tela cheia (opcional).
 
-**Ajustes do Claudinho** (menu **Ajustes do Claudinho...**, ⌘, com o menu aberto), no estilo do NotchNook: uma janela
+**Ajustes do notchbad** (menu **Ajustes do notchbad...**, ⌘, com o menu aberto), no estilo do NotchNook: uma janela
 com barra lateral.
 - **Geral**: abrir com o Mac, contador na barra, avisos do Claude Code, modelo, pausas, pomodoro, cidade do clima, checkup.
 - **Aparência**: estilo *Clássico* (preto) ou *Vidro* (translúcido), widgets *lado a lado* ou *em lista*, largura da ilha,
@@ -138,7 +140,7 @@ Os arquivos de uso (`state.json`, `events.jsonl`, `log.txt`, `relatorio-checkup.
 mac/
 ├── Package.swift            pacote Swift (macOS 13+)
 ├── Info.plist               app de barra de menus + textos das permissões
-├── build.sh                 compila e monta o Claudinho.app
+├── build.sh                 compila e monta o notchbad.app
 └── Sources/Claudinho/
     ├── main.swift           entrada; "--hook" faz o papel do notify.ps1
     ├── App.swift            barra de menus e menu

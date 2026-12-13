@@ -1,5 +1,5 @@
 #!/bin/bash
-# Compila o Claudinho para Mac e monta o Claudinho.app em mac/dist/.
+# Compila o notchbad (ex-Claudinho) para Mac e monta o notchbad.app em mac/dist/.
 #   ./build.sh             -> só compila
 #   ./build.sh --instalar  -> compila, copia para /Aplicativos e abre
 # Precisa das Ferramentas de Linha de Comando do Xcode (xcode-select --install).
@@ -15,7 +15,7 @@ echo "==> Compilando ($ARCHS)..."
 swift build -c release "${ARCH_FLAGS[@]}"
 BIN_DIR="$(swift build -c release "${ARCH_FLAGS[@]}" --show-bin-path)"
 
-APP="dist/Claudinho.app"
+APP="dist/notchbad.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN_DIR/Claudinho" "$APP/Contents/MacOS/Claudinho"
@@ -45,9 +45,9 @@ if [ "${1:-}" = "--instalar" ]; then
     pkill -x Claudinho 2>/dev/null || true
     for _ in 1 2 3 4 5 6 7 8 9 10; do pgrep -x Claudinho >/dev/null || break; sleep 0.5; done
     pkill -9 -x Claudinho 2>/dev/null || true
-    rm -rf "/Applications/Claudinho.app"
+    rm -rf "/Applications/notchbad.app" "/Applications/Claudinho.app"   # o app antigo (antes de virar notchbad)
     cp -R "$APP" /Applications/
-    xattr -dr com.apple.quarantine /Applications/Claudinho.app 2>/dev/null || true
-    open /Applications/Claudinho.app
-    echo "Instalado em /Applications/Claudinho.app e aberto (versão $(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' /Applications/Claudinho.app/Contents/Info.plist))."
+    xattr -dr com.apple.quarantine /Applications/notchbad.app 2>/dev/null || true
+    open /Applications/notchbad.app
+    echo "Instalado em /Applications/notchbad.app e aberto (versão $(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' /Applications/notchbad.app/Contents/Info.plist))."
 fi
