@@ -14,6 +14,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationDidFinishLaunching(_ n: Notification) {
         Log.write("Iniciado (versão \(Diag.buildStamp))")
+        // lado esquerdo automático (Claude, música, compromisso) para quem esconde o personagem
+        if !UserDefaults.standard.bool(forKey: "esquerdaAuto") {
+            UserDefaults.standard.set(true, forKey: "esquerdaAuto")
+            if !brain.cfg.showCharacter && ["relogio", "nada", "bateria"].contains(brain.cfg.string("ilha_compacta_esquerda", "personagem")) {
+                brain.cfg.set("ilha_compacta_esquerda", "auto")
+            }
+        }
         // a hora no notch saiu do padrão (pedido do usuário): quem tinha "relogio" passa para "nada" uma vez
         if !UserDefaults.standard.bool(forKey: "semHoraNoNotch") {
             UserDefaults.standard.set(true, forKey: "semHoraNoNotch")
@@ -51,7 +58,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 brain.cfg.setWidgetIds(HoverWidget.allCases.map { $0.rawValue } + brain.cfg.customWidgets.map { $0.id })
             }
             if ProcessInfo.processInfo.environment["CLAUDINHO_SEM_PERSONAGEM"] != nil {
-                brain.cfg.set("mostrar_personagem", false); brain.cfg.set("ilha_compacta_esquerda", "nada")
+                brain.cfg.set("mostrar_personagem", false); brain.cfg.set("ilha_compacta_esquerda", "auto")
             }
             if let e = ProcessInfo.processInfo.environment["CLAUDINHO_ESTILO"] {
                 brain.cfg.set("ilha_estilo", e); brain.cfg.set("ilha_layout", "lista")

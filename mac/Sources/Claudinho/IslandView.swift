@@ -229,7 +229,7 @@ struct IslandBody: View {
     /// o que fica à esquerda na ilha compacta: o Claudinho ou, sem ele, um mini widget
     var leftChoice: String {
         let c = brain.cfg.string("ilha_compacta_esquerda", "personagem")
-        if c == "personagem" { return brain.cfg.showCharacter ? "personagem" : "nada" }
+        if c == "personagem" { return brain.cfg.showCharacter ? "personagem" : "auto" }
         return c
     }
 
@@ -237,6 +237,7 @@ struct IslandBody: View {
         let small = Font.system(size: 12, weight: .semibold).monospacedDigit()
         switch leftChoice {
         case "personagem": Ticking(ticker: brain.ticker) { t in PixelMascot(mood: icoMood, frame: t / 3, skin: brain.skin, size: size) }
+        case "auto": AutoWing(brain: brain, size: size)
         case "relogio":
             Text(Self.hhmm.string(from: Date())).font(small).foregroundColor(Theme.text)
         case "bateria":
@@ -655,6 +656,81 @@ struct WidgetArea: View {
             }
         }
         .frame(width: width, alignment: .leading)
+    }
+}
+
+/// Lado esquerdo automático da ilha fechada, por prioridade:
+/// compromisso começando (até 15 min) > música tocando (capa + onda) > estado do Claude Code.
+struct AutoWing: View {
+    @ObservedObject var brain: Brain
+    let size: CGFloat
+    private let small = Font.system(size: 11, weight: .semibold).monospacedDigit()
+
+    var body: some View {
+        if let e = brain.upcomingEvent, let st = e.start {
+            let mins = Int(ceil(st.timeIntervalSinceNow / 60))
+            HStack(spacing: 4) {
+                Image(systemName: "calendar").font(.system(size: 11, weight: .semibold)).foregroundColor(Color(nsColor: e.color))
+                Text(mins <= 0 ? "agora" : "\(mins) min").font(small).foregroundColor(Theme.text).lineLimit(1)
+            }
+            .help("\(e.title) às \(e.time)")
+        } else if let np = brain.nowPlaying, np.playing {
+            HStack(spacing: 5) {
+                artwork(np).frame(width: size - 2, height: size - 2).clipShape(RoundedRectangle(cornerRadius: 4))
+                Ticking(ticker: brain.ticker) { t in Equalizer(t: t) }.frame(width: 16, height: 12)
+            }
+            .help("\(np.title) · \(np.artist)")
+        } else {
+            claude
+        }
+    }
+
+    @ViewBuilder func artwork(_ np: NowPlaying) -> some View {
+        if let u = URL(string: np.artwork), !np.artwork.isEmpty {
+            AsyncImage(url: u) { img in img.resizable().scaledToFill() } placeholder: { appIcon(np) }
+        } else { appIcon(np) }
+    }
+    func appIcon(_ np: NowPlaying) -> some View {
+        let path = np.app == "Spotify" ? "/Applications/Spotify.app" : "/System/Applications/Music.app"
+        return Image(nsImage: NSWorkspace.shared.icon(forFile: path)).resizable()
+    }
+
+    @ViewBuilder var claude: some View {
+        switch brain.claudeState {
+        case "esperando":
+            Ticking(ticker: brain.ticker) { t in
+                Image(systemName: "bell.fill").font(.system(size: 12, weight: .semibold)).foregroundColor(Theme.warn)
+                    .rotationEffect(.degrees(sin(Double(t) / 1.5) * 14))
+            }.help("O Claude está esperando você")
+        case "trabalhando":
+            Ticking(ticker: brain.ticker) { t in
+                HStack(spacing: 3) {
+                    ForEach(0..<3) { i in
+                        Circle().fill(Theme.acc).frame(width: 5, height: 5)
+                            .opacity(0.35 + 0.65 * max(0, sin(Double(t) / 2.5 - Double(i) * 0.9)))
+                    }
+                }
+            }.help("O Claude está trabalhando")
+        case "pronto":
+            Image(systemName: "checkmark.circle.fill").font(.system(size: 13, weight: .semibold)).foregroundColor(Theme.ok)
+                .help("O Claude terminou")
+        default:
+            Image(systemName: "sparkle").font(.system(size: 12, weight: .semibold)).foregroundColor(Theme.acc.opacity(0.75))
+                .help("Claude parado")
+        }
+    }
+}
+
+/// barrinhas de "onda" de música
+struct Equalizer: View {
+    let t: Int
+    var body: some View {
+        HStack(alignment: .center, spacing: 2) {
+            ForEach(0..<4) { i in
+                let h = 0.3 + 0.7 * abs(sin(Double(t) / 2.2 + Double(i) * 1.3))
+                Capsule().fill(Theme.ok).frame(width: 2.5, height: max(3, 12 * h))
+            }
+        }
     }
 }
 

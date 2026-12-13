@@ -238,6 +238,7 @@ struct AppearancePane: View {
             Section {
                 Picker("Lado esquerdo da ilha fechada", selection: m.string("ilha_compacta_esquerda", "personagem")) {
                     Text("Claudinho").tag("personagem")
+                    Text("Automático (Claude, música, agenda)").tag("auto")
                     Text("Hora").tag("relogio")
                     Text("Bateria").tag("bateria")
                     Text("Clima").tag("clima")
