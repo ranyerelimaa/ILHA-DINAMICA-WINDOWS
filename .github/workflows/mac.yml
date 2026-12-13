@@ -73,6 +73,18 @@ jobs:
         if: contains(github.event.head_commit.message, '[fotos-seta]')
         run: SETA=5 ./ci-foto.sh seta "CLAUDINHO_NOTCH=200x32"
 
+      - name: Foto da ilha (poucos widgets, tamanho adaptativo)
+        working-directory: mac
+        continue-on-error: true
+        if: contains(github.event.head_commit.message, '[fotos-poucos]')
+        run: ./ci-foto.sh poucos "CLAUDINHO_DEMO=expanded CLAUDINHO_WIDGETS=uso,sistema,calendario,musica" ilha 600
+
+      - name: Foto da ilha (muitos widgets, rolagem)
+        working-directory: mac
+        continue-on-error: true
+        if: contains(github.event.head_commit.message, '[fotos-poucos]')
+        run: Q=30 ./ci-foto.sh muitos "CLAUDINHO_DEMO=expanded" ilha 900
+
       - name: Foto da ilha (compacta)
         working-directory: mac
         continue-on-error: true

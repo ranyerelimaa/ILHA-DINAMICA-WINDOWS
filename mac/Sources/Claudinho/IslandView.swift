@@ -267,12 +267,8 @@ struct IslandBody: View {
                 }
             }
             if brain.editing { EditBar(brain: brain) }
-            // muitos widgets: rola em vez de passar do fim da tela
-            ViewThatFits(in: .vertical) {
-                WidgetArea(brain: brain, width: expandedWidth - 32)
-                ScrollView(.vertical, showsIndicators: true) { WidgetArea(brain: brain, width: expandedWidth - 32) }
-            }
-            .frame(maxHeight: maxAreaHeight)
+            // a ilha fica do tamanho dos widgets; só rola se não couber na tela
+            AdaptiveWidgetArea(brain: brain, width: expandedWidth - 32, maxHeight: maxAreaHeight)
         }
         .padding(.top, topPad).padding(.horizontal, 16).padding(.bottom, 16)
         .frame(width: expandedWidth, alignment: .leading)
@@ -592,6 +588,31 @@ struct WidgetArea: View {
         }
         .frame(width: width, alignment: .leading)
     }
+}
+
+/// Área dos widgets com altura adaptativa: mede o conteúdo e usa só essa altura
+/// (antes um frame com maxHeight esticava a ilha até o limite e deixava um vazio enorme).
+struct AdaptiveWidgetArea: View {
+    @ObservedObject var brain: Brain
+    let width: CGFloat
+    let maxHeight: CGFloat
+    @State private var contentHeight: CGFloat = 0
+
+    var body: some View {
+        let overflow = contentHeight > maxHeight
+        ScrollView(.vertical, showsIndicators: overflow) {
+            WidgetArea(brain: brain, width: width)
+                .background(GeometryReader { g in Color.clear.preference(key: WidgetAreaHeightKey.self, value: g.size.height) })
+        }
+        .onPreferenceChange(WidgetAreaHeightKey.self) { h in if abs(h - contentHeight) > 0.5 { contentHeight = h } }
+        .frame(width: width, height: max(1, min(contentHeight, maxHeight)))
+        .scrollDisabled(!overflow)
+    }
+}
+
+struct WidgetAreaHeightKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
 }
 
 /// barra do modo de edição (fica no topo, sempre visível)
