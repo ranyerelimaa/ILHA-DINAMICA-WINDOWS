@@ -80,11 +80,17 @@ final class IslandController {
         // "batida" no alto da tela fica exatamente na borda (y = topo), que um retângulo normal não conta
         let w = max(min(sz.width, f.width), 120)
         let h = min(max(sz.height, brain.notch.menuBar), f.height)
-        let rect = NSRect(x: f.midX - w / 2 + brain.shake, y: f.maxY - h, width: w, height: h + 6)
+        var rect = NSRect(x: f.midX - w / 2 + brain.shake, y: f.maxY - h, width: w, height: h + 6)
+        // ilha aberta: uma folga em volta, para ela não fechar quando a seta passa raspando na borda
+        // a caminho de um botão do canto (como a engrenagem)
+        if brain.mode != .compact { rect = rect.insetBy(dx: -22, dy: 0); rect.origin.y -= 22; rect.size.height += 22 }
         let over = rect.contains(m)
         if over != lastOver {
             lastOver = over
             if over { Diag.shared.hoverCount += 1; Diag.shared.lastHover = Date() }
+            else if brain.mode == .expanded {
+                Log.write("Seta saiu da ilha aberta em \(Int(m.x - f.minX)),\(Int(f.maxY - m.y)) (ilha \(Int(sz.width))x\(Int(sz.height)))")
+            }
         }
         if panel.ignoresMouseEvents == over { panel.ignoresMouseEvents = !over }
         brain.setPointerOver(over)

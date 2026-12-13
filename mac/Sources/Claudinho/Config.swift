@@ -137,7 +137,7 @@ final class Config {
         "ilha_estilo": "classico",
         "ilha_largura": 540,
         "ilha_atraso_abrir_ms": 0,
-        "ilha_tempo_fechar_ms": 400,
+        "ilha_tempo_fechar_ms": 700,
         "ilha_abrir_com_clique": false,
         "ilha_tela": "automatica",
         "ilha_som_alerta": true,
