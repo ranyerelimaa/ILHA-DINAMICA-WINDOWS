@@ -28,6 +28,7 @@ final class IslandController {
     let geo = IslandGeometry()
     private let host: IslandHostingView<IslandRoot>
     private var timer: Timer?
+    private var lastOver = false
     static let maxW: CGFloat = 800
     /// altura do painel transparente (a ilha aberta nunca passa disso; se tiver muitos widgets, rola)
     static func panelHeight(_ screenH: CGFloat) -> CGFloat { min(screenH * 0.85, 900) }
@@ -75,9 +76,16 @@ final class IslandController {
         let m = NSEvent.mouseLocation
         let f = panel.frame
         let sz = geo.size
-        let w = min(sz.width, f.width), h = min(sz.height, f.height)
-        let rect = NSRect(x: f.midX - w / 2 + brain.shake, y: f.maxY - h, width: w, height: h)
+        // ilha fechada: pelo menos a altura da barra de menus; e uns pontos acima do topo, porque a seta
+        // "batida" no alto da tela fica exatamente na borda (y = topo), que um retângulo normal não conta
+        let w = max(min(sz.width, f.width), 120)
+        let h = min(max(sz.height, brain.notch.menuBar), f.height)
+        let rect = NSRect(x: f.midX - w / 2 + brain.shake, y: f.maxY - h, width: w, height: h + 6)
         let over = rect.contains(m)
+        if over != lastOver {
+            lastOver = over
+            if over { Diag.shared.hoverCount += 1; Diag.shared.lastHover = Date() }
+        }
         if panel.ignoresMouseEvents == over { panel.ignoresMouseEvents = !over }
         brain.setPointerOver(over)
     }

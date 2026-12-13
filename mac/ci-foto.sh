@@ -5,6 +5,7 @@ NAME="$1"; ENVS="$2"; MODO="${3:-ilha}"   # ilha = topo da tela; janela = janela
 APP=dist/Claudinho.app/Contents/MacOS/Claudinho
 env $ENVS "$APP" & PID=$!
 sleep 6
+if [ -n "${SETA:-}" ]; then "$APP" --seta-no-topo "$SETA"; sleep 2; fi
 W=$(osascript -e 'tell application "Finder" to get item 3 of (get bounds of window of desktop)' 2>/dev/null)
 H=$(osascript -e 'tell application "Finder" to get item 4 of (get bounds of window of desktop)' 2>/dev/null)
 echo "tela: ${W}x${H}"
