@@ -72,6 +72,19 @@ final class SysInfo {
         CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!)
     }
 
+    /// CPU somada dos processos do app Claude (o app de chat/Cowork). nil = o app não está aberto.
+    static func claudeAppCPU() -> Double? {
+        let r = Shell.run("/bin/ps", ["-Axo", "%cpu=,comm="], timeout: 5)
+        var total = 0.0, found = false
+        for line in r.1.split(separator: "\n") {
+            guard line.contains("/Claude.app/") else { continue }
+            found = true
+            let t = line.trimmingCharacters(in: .whitespaces)
+            if let sp = t.firstIndex(of: " "), let v = Double(t[..<sp].replacingOccurrences(of: ",", with: ".")) { total += v }
+        }
+        return found ? total : nil
+    }
+
     /// programa que mais usa memória agora (roda fora da thread principal)
     static func heaviestProcess() -> String? {
         let r = Shell.run("/bin/ps", ["-Aco", "rss=,comm=", "-m"], timeout: 5)

@@ -725,14 +725,15 @@ struct AutoWing: View {
             let (ic, col) = Self.weatherSymbol(w.cond)
             out.append(IdleItem(id: "clima", icon: ic, iconColor: col, text: "\(w.temp)°", help: "\(w.temp)°C · \(w.cond)"))
         }
-        let now = Date()
-        out.append(IdleItem(id: "data", icon: "calendar", iconColor: Theme.acc, text: Self.shortDate.string(from: now).replacingOccurrences(of: ".", with: ""),
-                            help: IslandBody.longDate.string(from: now)))
-        if let e = brain.nextEventToday {
-            out.append(IdleItem(id: "evento", icon: "calendar.badge.clock", iconColor: Color(nsColor: e.color), text: e.time, help: "Próximo: \(e.title) às \(e.time)"))
-        }
-        if let p = brain.five, p > 0 {
-            out.append(IdleItem(id: "uso", icon: "gauge.with.dots.needle.50percent", iconColor: Theme.usage(p), text: "\(p)%", help: "Uso do Claude nas últimas 5 horas"))
+        // status do Claude: livre (nada rodando) ou, se o serviço da Anthropic estiver com problema, o aviso
+        let st = brain.feeds.claudeStatus
+        switch st?.indicator ?? "none" {
+        case "minor":
+            out.append(IdleItem(id: "claude", icon: "exclamationmark.triangle.fill", iconColor: Theme.warn, text: "Instável", help: "Claude: \(st?.text ?? "")"))
+        case "major", "critical":
+            out.append(IdleItem(id: "claude", icon: "xmark.octagon.fill", iconColor: Theme.bad, text: "Fora do ar", help: "Claude: \(st?.text ?? "")"))
+        default:
+            out.append(IdleItem(id: "claude", icon: "sparkle", iconColor: Theme.acc, text: "Livre", help: "Claude parado · serviço funcionando normalmente"))
         }
         return out
     }
@@ -753,8 +754,6 @@ struct AutoWing: View {
         .animation(.spring(response: 0.45, dampingFraction: 0.85), value: it.id)
         .help(it.help)
     }
-
-    static let shortDate: DateFormatter = { let f = DateFormatter(); f.locale = ptBR; f.dateFormat = "EEE d"; return f }()
 
     /// ícone do SF Symbols para a condição do tempo (wttr.in em português)
     static func weatherSymbol(_ cond: String) -> (String, Color) {

@@ -7,6 +7,9 @@ struct Weather { let cond: String; let temp: Int }
 
 final class Feeds: NSObject, XMLParserDelegate {
     var weather: Weather?
+    /// status do serviço do Claude (status.claude.com): "none" = tudo ok, "minor", "major", "critical"
+    var claudeStatus: (indicator: String, text: String)?
+    private var nextStatus = Date()
     var news: [String] = []
     var newsIdx = 0
     private var city = ""
@@ -40,6 +43,15 @@ final class Feeds: NSObject, XMLParserDelegate {
                 if parts.count >= 2, let r = parts[1].range(of: "-?\\d+", options: .regularExpression), let t = Int(parts[1][r]) {
                     self.weather = Weather(cond: String(parts[0]).trimmingCharacters(in: .whitespaces), temp: t)
                 }
+            }
+        }
+        if now >= nextStatus {
+            nextStatus = now.addingTimeInterval(5 * 60)
+            get("https://status.claude.com/api/v2/status.json") { s in
+                guard let d = s?.data(using: .utf8),
+                      let j = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any],
+                      let st = j["status"] as? [String: Any], let ind = st["indicator"] as? String else { return }
+                self.claudeStatus = (ind, st["description"] as? String ?? "")
             }
         }
         if cfg.bool("ilha_noticias") && now >= nextNews {
@@ -178,9 +190,13 @@ final class SystemAgenda {
 struct NowPlaying: Equatable { let app: String; let title: String; let artist: String; let playing: Bool; var artwork: String = "" }
 
 enum Music {
+    enum Result { case ok(NowPlaying?), failed(String) }
+
     /// Só pergunta para apps que já estão abertos (não abre nenhum app sozinho).
-    static func read() -> NowPlaying? {
+    /// Se o macOS bloquear (permissão de Automação), devolve .failed e quem chamou mantém o que veio pelos avisos.
+    static func read() -> Result {
         let running = NSWorkspace.shared.runningApplications.compactMap { $0.bundleIdentifier }
+        var err: String?
         for (bundle, name) in [("com.spotify.client", "Spotify"), ("com.apple.Music", "Music")] where running.contains(bundle) {
             // capa: o Spotify dá o endereço da imagem; o Música não (usa o ícone do app)
             let awLine = name == "Spotify" ? "try\nset aw to artwork url of current track\nend try" : ""
@@ -197,11 +213,39 @@ enum Music {
             let r = Shell.run("/usr/bin/osascript", ["-e", script], timeout: 5)
             let parts = r.1.trimmingCharacters(in: .whitespacesAndNewlines).components(separatedBy: "|")
             if r.0 == 0, parts.count >= 3, !parts[1].isEmpty {
-                return NowPlaying(app: name == "Music" ? "Música" : name, title: parts[1], artist: parts[2], playing: parts[0] == "1",
-                                  artwork: parts.count >= 4 ? parts[3] : "")
+                return .ok(NowPlaying(app: name == "Music" ? "Música" : name, title: parts[1], artist: parts[2], playing: parts[0] == "1",
+                                      artwork: parts.count >= 4 ? parts[3] : ""))
+            }
+            if r.0 != 0 { err = "\(name): " + r.1.trimmingCharacters(in: .whitespacesAndNewlines).suffix(120) }
+        }
+        if let err { return .failed(err) }
+        return .ok(nil)
+    }
+
+    /// O Spotify e o Música avisam o sistema a cada play/pausa/troca de faixa (não precisa de permissão nenhuma).
+    static func listen(_ got: @escaping (NowPlaying?) -> Void) {
+        let dnc = DistributedNotificationCenter.default()
+        for (note, app) in [("com.spotify.client.PlaybackStateChanged", "Spotify"), ("com.apple.Music.playerInfo", "Música")] {
+            dnc.addObserver(forName: Notification.Name(note), object: nil, queue: .main) { n in
+                let i = n.userInfo ?? [:]
+                let state = i["Player State"] as? String ?? ""
+                let title = i["Name"] as? String ?? ""
+                if state == "Stopped" || title.isEmpty { got(nil); return }
+                let np = NowPlaying(app: app, title: title, artist: i["Artist"] as? String ?? "", playing: state == "Playing", artwork: "")
+                got(np)
+                // capa do Spotify: o endereço vem do oEmbed público da faixa
+                if app == "Spotify", let id = i["Track ID"] as? String, id.hasPrefix("spotify:track:"),
+                   let u = URL(string: "https://open.spotify.com/oembed?url=" + id) {
+                    URLSession.shared.dataTask(with: u) { d, _, _ in
+                        guard let d, let j = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any],
+                              let t = j["thumbnail_url"] as? String else { return }
+                        DispatchQueue.main.async {
+                            got(NowPlaying(app: app, title: np.title, artist: np.artist, playing: np.playing, artwork: t))
+                        }
+                    }.resume()
+                }
             }
         }
-        return nil
     }
 
     static func command(_ cmd: String, app: String) {

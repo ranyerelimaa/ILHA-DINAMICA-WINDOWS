@@ -112,6 +112,12 @@ final class Brain: ObservableObject {
     func start() {
         if usageSvc.cacheIsFresh, let u = usageSvc.current { showUsage(u, nil, initial: true) } else { usageSvc.refresh() }
         repeatEvery( 0.1) { [weak self] in self?.step() }
+        Music.listen { [weak self] np in
+            guard let self else { return }
+            // capa que chegou atrasada de uma faixa que já passou: ignora
+            if let np, !np.artwork.isEmpty, self.nowPlaying?.title != np.title { return }
+            if self.nowPlaying != np { self.nowPlaying = np }
+        }
         repeatEvery( 120) { [weak self] in self?.usageSvc.refresh() }
         repeatEvery( 1) { [weak self] in self?.everySecond() }
         repeatEvery( 30) { [weak self] in self?.everyHalfMinute() }
@@ -147,17 +153,22 @@ final class Brain: ObservableObject {
     }
 
     private var lastMusicRead = Date.distantPast
+    private(set) var musicError: String?
     // estado do Claude Code para a ilha fechada
     @Published var waitingSince: Date?
     @Published var lastStopAt: Date?
     /// ilha fechada com o Claude parado: qual informação está aparecendo (clima, data, compromisso...)
     @Published var idleSlide = 0
     var idleSlideFixed = false   // só nas fotos do CI
+    /// o app Claude (chat, Cowork) está gerando uma resposta? (estimado pelo uso de CPU do app)
+    @Published var appWorking = false
+    var demoAppWorking = false   // só nas fotos do CI
+    private var appBusy = 0, appQuiet = 0, appWorkStart: Date?, appReading = false, lastAppRead = Date.distantPast
 
     /// "esperando" (pediu algo), "trabalhando", "pronto" (respondeu há pouco) ou "parado"
     var claudeState: String {
         if let w = waitingSince, Date().timeIntervalSince(w) < 1800 { return "esperando" }
-        if !working.isEmpty { return "trabalhando" }
+        if !working.isEmpty || appWorking { return "trabalhando" }
         if let s = lastStopAt, Date().timeIntervalSince(s) < 300 { return "pronto" }
         return "parado"
     }
@@ -178,14 +189,6 @@ final class Brain: ObservableObject {
         return c == "auto" || (c == "personagem" && !cfg.showCharacter)
     }
 
-    /// próximo compromisso de hoje (fora da janela de 15 min), para a ilha fechada
-    var nextEventToday: AgendaItem? {
-        let now = Date()
-        return agenda.events.first { e in
-            guard !e.allDay, let st = e.start else { return false }
-            return st > now && Calendar.current.isDateInToday(st)
-        }
-    }
     private var musicReading = false
     private var lastHoverUsage = Date.distantPast
     private var lastHoverLog = Date.distantPast
@@ -199,13 +202,48 @@ final class Brain: ObservableObject {
         // Claude parado: alterna as informações da ilha fechada a cada 6 s
         if autoLeft && mode == .compact && claudeState == "parado" && upcomingEvent == nil && nowPlaying?.playing != true
             && Int(Date().timeIntervalSince1970) % 6 == 0 { idleSlide &+= 1 }
+        checkClaudeApp()
         let musicEvery: Double = mode == .expanded ? 2 : 5
         let wantMusic = (mode == .expanded && cfg.widgets.contains(.musica)) || autoLeft
         if wantMusic && !musicReading && Date().timeIntervalSince(lastMusicRead) >= musicEvery {
             lastMusicRead = Date(); musicReading = true
             DispatchQueue.global(qos: .utility).async {
-                let np = Music.read()
-                DispatchQueue.main.async { self.musicReading = false; if self.nowPlaying != np { self.nowPlaying = np } }
+                let res = Music.read()
+                DispatchQueue.main.async {
+                    self.musicReading = false
+                    switch res {
+                    case .ok(let np):
+                        if self.nowPlaying != np { self.nowPlaying = np }
+                        if self.musicError != nil { self.musicError = nil; Log.write("Música: leitura voltou a funcionar") }
+                    case .failed(let e):
+                        // bloqueado (ex.: permissão de Automação): fica com o que os avisos do app mandaram
+                        if self.musicError != e { self.musicError = e; Log.write("Música: não deu para perguntar ao app (\(e)). Usando os avisos do app.") }
+                    }
+                }
+            }
+        }
+    }
+
+    /// O app Claude (chat, projetos, Cowork) não avisa ninguém quando está respondendo.
+    /// Estimativa: enquanto ele gera texto, os processos do app usam bastante CPU por vários segundos seguidos.
+    private func checkClaudeApp() {
+        if demoAppWorking { return }
+        if !cfg.bool("detectar_app_claude") { if appWorking { appWorking = false }; return }
+        guard !appReading, Date().timeIntervalSince(lastAppRead) >= 2 else { return }
+        lastAppRead = Date(); appReading = true
+        DispatchQueue.global(qos: .utility).async {
+            let cpu = SysInfo.claudeAppCPU()
+            DispatchQueue.main.async {
+                self.appReading = false
+                guard let cpu else { if self.appWorking { self.appWorking = false }; self.appBusy = 0; return }
+                if cpu >= 18 { self.appBusy += 1; self.appQuiet = 0 } else { self.appQuiet += 1; self.appBusy = 0 }
+                if !self.appWorking && self.appBusy >= 2 {
+                    self.appWorking = true; self.appWorkStart = Date(); Log.write("App Claude respondendo (CPU \(Int(cpu))%)")
+                } else if self.appWorking && self.appQuiet >= 3 {
+                    self.appWorking = false
+                    if let st = self.appWorkStart, Date().timeIntervalSince(st) >= 8 { self.lastStopAt = Date() }
+                    Log.write("App Claude terminou")
+                }
             }
         }
     }
