@@ -77,6 +77,23 @@ jobs:
           $APP --seta-no-topo 600   # tira a seta de cima da ilha (senão as fotos da ilha fechada saem abertas)
           if [ $ok_topo = 1 ]; then echo "::notice title=Teste da seta::a ilha abriu com a seta no alto da tela"; else echo "::error title=Teste da seta::a ilha NÃO abriu com a seta no alto da tela"; exit 1; fi
 
+      - name: Teste da edição (a ilha trava ao editar?)
+        working-directory: mac
+        run: |
+          APP=dist/Claudinho.app/Contents/MacOS/Claudinho
+          for cen in "parada" "seta"; do
+            CLAUDINHO_DEMO=editing CLAUDINHO_NOTCH=200x32 CLAUDINHO_SEM_PERSONAGEM=1 $APP & PID=$!
+            sleep 6
+            if [ $cen = seta ]; then $APP --seta-no-topo 60; sleep 1; $APP --seta-no-topo 120 40; fi
+            sleep 4
+            cpu=$(ps -o %cpu= -p $PID | tr -d ' ')
+            sample $PID 3 -file "sample-$cen.txt" >/dev/null 2>&1 || true
+            top=$(awk '/Thread_.*main-thread|DispatchQueue_1: com.apple.main-thread/{f=1} f' "sample-$cen.txt" | grep -E '^ +[+!:| ]*[0-9]+ ' | head -60 | sed -E 's/\(in [^)]*\)//; s/ +/ /g' | awk '{printf "%s%%0A", $0}')
+            echo "::notice title=Edição ($cen): CPU ${cpu}%::$(echo "$top" | cut -c1-3800)"
+            kill $PID 2>/dev/null; sleep 1
+          done
+          $APP --seta-no-topo 600
+
       - name: Foto da ilha (seta em cima)
         working-directory: mac
         continue-on-error: true
