@@ -210,7 +210,7 @@ final class Brain: ObservableObject {
         }
         if wantOpen && !suppressHover {
             if !hover {
-                if Date().timeIntervalSince(lastHoverLog) > 600 { lastHoverLog = Date(); Log.write("Ilha aberta pela seta") }
+                if Date().timeIntervalSince(lastHoverLog) > 3 { lastHoverLog = Date(); Log.write("Ilha aberta pela seta") }
                 hover = true; hoverPhrase = Phrases.hover(name: myName(), weather: feeds.weather, mood: mood, skin: skin, working: !working.isEmpty); refreshAgenda()
                 if Date().timeIntervalSince(lastHoverUsage) > 45 { lastHoverUsage = Date(); usageSvc.refresh() }
             }
