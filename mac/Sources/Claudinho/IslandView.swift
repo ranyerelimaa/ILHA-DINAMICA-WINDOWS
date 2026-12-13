@@ -725,21 +725,24 @@ struct AutoWing: View {
             let (ic, col) = Self.weatherSymbol(w.cond)
             out.append(IdleItem(id: "clima", icon: ic, iconColor: col, text: "\(w.temp)°", help: "\(w.temp)°C · \(w.cond)"))
         }
-        // status do Claude: livre (nada rodando) ou, se o serviço da Anthropic estiver com problema, o aviso
+        // serviço do Claude com problema: só aparece quando há algo errado
         let st = brain.feeds.claudeStatus
         switch st?.indicator ?? "none" {
         case "minor":
             out.append(IdleItem(id: "claude", icon: "exclamationmark.triangle.fill", iconColor: Theme.warn, text: "Instável", help: "Claude: \(st?.text ?? "")"))
         case "major", "critical":
             out.append(IdleItem(id: "claude", icon: "xmark.octagon.fill", iconColor: Theme.bad, text: "Fora do ar", help: "Claude: \(st?.text ?? "")"))
-        default:
-            out.append(IdleItem(id: "claude", icon: "sparkle", iconColor: Theme.acc, text: "Livre", help: "Claude parado · serviço funcionando normalmente"))
+        default: break
         }
         return out
     }
 
     @ViewBuilder var idle: some View {
         let items = idleItems
+        if items.isEmpty {
+            // ainda sem o clima: só um sinalzinho discreto
+            Image(systemName: "sparkle").font(.system(size: 12, weight: .semibold)).foregroundColor(Theme.acc.opacity(0.75)).help("Claude parado")
+        } else {
         let it = items[brain.idleSlide % items.count]
         ZStack(alignment: .leading) {
             HStack(spacing: 4) {
@@ -753,6 +756,7 @@ struct AutoWing: View {
         .frame(height: size).clipped()
         .animation(.spring(response: 0.45, dampingFraction: 0.85), value: it.id)
         .help(it.help)
+        }
     }
 
     /// ícone do SF Symbols para a condição do tempo (wttr.in em português)
