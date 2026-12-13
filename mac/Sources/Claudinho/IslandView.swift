@@ -704,12 +704,9 @@ struct AutoWing: View {
             }.help("O Claude está esperando você")
         case "trabalhando":
             Ticking(ticker: brain.ticker) { t in
-                HStack(spacing: 3) {
-                    ForEach(0..<3) { i in
-                        Circle().fill(Theme.acc).frame(width: 5, height: 5)
-                            .opacity(0.35 + 0.65 * max(0, sin(Double(t) / 2.5 - Double(i) * 0.9)))
-                    }
-                }
+                Text("Trabalhando").font(.system(size: 11, weight: .semibold)).foregroundColor(Theme.acc)
+                    .lineLimit(1).minimumScaleFactor(0.75)
+                    .opacity(0.6 + 0.4 * abs(sin(Double(t) / 6)))
             }.help("O Claude está trabalhando")
         case "pronto":
             Image(systemName: "checkmark.circle.fill").font(.system(size: 13, weight: .semibold)).foregroundColor(Theme.ok)
