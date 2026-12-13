@@ -53,7 +53,18 @@ enum Shell {
     /// Roda o Claude Code (`claude`) pelo shell de login, para achar o PATH do usuário (node, homebrew...).
     /// O texto vai pela entrada padrão. CLAUDINHO=1 faz os avisos de "terminou" ignorarem estas conversas.
     static func claude(_ args: [String], input: String, timeout: TimeInterval = 180, done: @escaping (Int32, String) -> Void) {
-        let script = "for c in \"$HOME/.local/bin/claude\" \"$HOME/.claude/local/claude\" /opt/homebrew/bin/claude /usr/local/bin/claude; do [ -x \"$c\" ] && exec \"$c\" \"$@\"; done; exec claude \"$@\""
+        // procura o claude nos lugares comuns (instalador oficial, Homebrew, npm, nvm, volta, bun);
+        // se não achar, pergunta ao zsh interativo (que lê o .zshrc, onde o nvm costuma ficar)
+        let script = """
+        setopt NULL_GLOB
+        for c in "$HOME/.local/bin/claude" "$HOME/.claude/local/claude" /opt/homebrew/bin/claude /usr/local/bin/claude \
+                 "$HOME/.npm-global/bin/claude" "$HOME/.volta/bin/claude" "$HOME/.bun/bin/claude" $HOME/.nvm/versions/node/*/bin/claude; do
+          [ -x "$c" ] && exec "$c" "$@"
+        done
+        c=$(zsh -ic 'command -v claude' </dev/null 2>/dev/null | tail -1)
+        [ -n "$c" ] && [ -x "$c" ] && exec "$c" "$@"
+        exec claude "$@"
+        """
         runAsync("/bin/zsh", ["-lc", script, "claude"] + args, input: input, env: ["CLAUDINHO": "1"], timeout: timeout, done: done)
     }
 }

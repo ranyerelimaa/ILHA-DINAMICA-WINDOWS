@@ -403,6 +403,7 @@ struct ScreensPane: View {
 
 struct AboutPane: View {
     @ObservedObject var m: SettingsModel
+    @State private var diag = ""
 
     var body: some View {
         let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "dev"
@@ -412,9 +413,26 @@ struct AboutPane: View {
                     Image(nsImage: Mascot.image("happy", 0, skin: m.brain.skin)).resizable().interpolation(.none).frame(width: 64, height: 64)
                     VStack(alignment: .leading) {
                         Text("Claudinho").font(.title2.bold())
-                        Text("Versão \(v) · ilha dinâmica para o Claude no Mac").foregroundColor(.secondary)
+                        Text("Versão \(v) (\(Diag.buildStamp)) · ilha dinâmica para o Claude no Mac").foregroundColor(.secondary)
                     }
                 }.padding(.vertical, 6)
+            }
+            Section {
+                Text(diag).font(.system(size: 11, design: .monospaced)).textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                HStack {
+                    Button("Atualizar") { diag = Diag.shared.text(m.cfg, m.brain) }
+                    Button("Atualizar o uso agora") {
+                        m.brain.usageSvc.refresh(force: true)
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { diag = Diag.shared.text(m.cfg, m.brain) }
+                    }
+                    Button("Copiar diagnóstico") {
+                        NSPasteboard.general.clearContents(); NSPasteboard.general.setString(Diag.shared.text(m.cfg, m.brain), forType: .string)
+                    }
+                    Button("Abrir o log") { NSWorkspace.shared.open(Paths.log) }
+                }
+            } header: { Text("Diagnóstico") } footer: {
+                footnote("Se algo não funcionar, copie o diagnóstico e mande para quem está te ajudando. Não tem senha nem token aqui.")
             }
             Section("Arquivos") {
                 HStack {
@@ -424,6 +442,7 @@ struct AboutPane: View {
                 }
             }
         }
+        .onAppear { diag = Diag.shared.text(m.cfg, m.brain) }
     }
 }
 

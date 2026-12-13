@@ -139,6 +139,8 @@ final class Brain: ObservableObject {
     private var lastMusicRead = Date.distantPast
     private var musicReading = false
     private var lastHoverUsage = Date.distantPast
+    private var lastHoverLog = Date.distantPast
+    private var hoverOpens = 0
 
     private func everySecond() {
         checkReminders(); checkPomodoro(); checkEvents(); runCustomWidgets()
@@ -209,6 +211,7 @@ final class Brain: ObservableObject {
         }
         if wantOpen && !suppressHover {
             if !hover {
+                if Date().timeIntervalSince(lastHoverLog) > 3 { lastHoverLog = Date(); hoverOpens += 1; Log.write("Ilha aberta pela seta (\(hoverOpens)ª vez)") }
                 hover = true; hoverPhrase = Phrases.hover(name: myName(), weather: feeds.weather, mood: mood, skin: skin, working: !working.isEmpty); refreshAgenda()
                 if Date().timeIntervalSince(lastHoverUsage) > 45 { lastHoverUsage = Date(); usageSvc.refresh() }
             }

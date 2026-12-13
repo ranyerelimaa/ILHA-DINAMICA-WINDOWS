@@ -46,6 +46,33 @@ jobs:
           if kill -0 $PID 2>/dev/null; then echo "App rodando há 15 s"; kill $PID; else echo "::error::O app fechou sozinho"; exit 1; fi
           echo "::notice title=Log do app::$(awk '{printf "%s%%0A", $0}' "$HOME/Library/Application Support/Claudinho/log.txt")"
 
+      - name: Teste da seta (a ilha abre ao passar a seta?)
+        working-directory: mac
+        run: |
+          APP=dist/Claudinho.app/Contents/MacOS/Claudinho
+          LOG="$HOME/Library/Application Support/Claudinho/log.txt"
+          : > "$LOG"
+          CLAUDINHO_NOTCH=200x32 $APP & PID=$!
+          sleep 6
+          # 1ª passada pode só encolher um aviso que estiver aberto
+          $APP --seta-no-topo 0; sleep 2
+          ok_topo=0
+          for y in 0 4 15; do
+            $APP --seta-no-topo 500; sleep 2
+            : > "$LOG"
+            $APP --seta-no-topo $y; sleep 2
+            if grep -q "Ilha aberta pela seta" "$LOG"; then r="abriu"; [ $y = 0 ] && ok_topo=1; else r="NÃO abriu"; fi
+            echo "::notice title=Seta a ${y} pt do topo::$r"
+          done
+          kill $PID 2>/dev/null || true
+          if [ $ok_topo = 1 ]; then echo "::notice title=Teste da seta::a ilha abriu com a seta no alto da tela"; else echo "::error title=Teste da seta::a ilha NÃO abriu com a seta no alto da tela"; exit 1; fi
+
+      - name: Foto da ilha (seta em cima)
+        working-directory: mac
+        continue-on-error: true
+        if: contains(github.event.head_commit.message, '[fotos-seta]')
+        run: SETA=5 ./ci-foto.sh seta "CLAUDINHO_NOTCH=200x32"
+
       - name: Foto da ilha (compacta)
         working-directory: mac
         continue-on-error: true

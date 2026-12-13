@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 
 // Pastas, log, configuração (config.json) e estado (state.json).
 
@@ -259,3 +259,38 @@ func shortId() -> String { String(UUID().uuidString.replacingOccurrences(of: "-"
 func todayString() -> String { let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"; return f.string(from: Date()) }
 
 let ptBR = Locale(identifier: "pt_BR")
+
+/// O que o app viu por último (aparece em Ajustes > Sobre > Diagnóstico, para achar problemas)
+final class Diag {
+    static let shared = Diag()
+    var hoverCount = 0
+    var lastHover: Date?
+    var usageOk: Date?
+    var usageError = ""
+    var usageErrorAt: Date?
+    var tokenExpires: Date?
+    var lastHTTP = 0
+    var renewResult = ""
+    var credsSource = ""
+
+    static var buildStamp: String {
+        let v = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"
+        return v
+    }
+
+    func text(_ cfg: Config, _ brain: Brain) -> String {
+        let f = DateFormatter(); f.dateFormat = "dd/MM HH:mm:ss"
+        func d(_ x: Date?) -> String { x.map { f.string(from: $0) } ?? "nunca" }
+        var l: [String] = []
+        l.append("Versão: \(Diag.buildStamp)  ·  macOS \(ProcessInfo.processInfo.operatingSystemVersionString)")
+        let g = brain.notch
+        l.append("Tela: \(Int(g.screenFrame.width))x\(Int(g.screenFrame.height))  ·  notch: \(g.hasNotch ? "\(Int(g.width))x\(Int(g.height))" : "não")  ·  barra: \(Int(g.menuBar))  ·  telas: \(NSScreen.screens.count)")
+        l.append("Ilha: modo \(brain.mode)  ·  abrir: \(cfg.bool("ilha_abrir_com_clique") ? "só ao clicar" : "ao passar a seta")  ·  atraso \(cfg.int("ilha_atraso_abrir_ms")) ms  ·  editando: \(brain.editing ? "sim" : "não")")
+        l.append("Seta em cima da ilha: \(hoverCount) vezes  ·  última: \(d(lastHover))  ·  seta agora: \(Int(NSEvent.mouseLocation.x)),\(Int(NSEvent.mouseLocation.y))")
+        l.append("Widgets: \(cfg.widgetIds.joined(separator: ", "))")
+        l.append("Uso: 5h \(brain.five.map { "\($0)%" } ?? "--")  ·  semana \(brain.week.map { "\($0)%" } ?? "--")  ·  último ok: \(d(usageOk))")
+        l.append("Uso, último erro: \(usageError.isEmpty ? "nenhum" : usageError) (\(d(usageErrorAt)))  ·  HTTP \(lastHTTP)")
+        l.append("Login: \(credsSource.isEmpty ? "não lido" : credsSource)  ·  vence: \(d(tokenExpires))  ·  renovação: \(renewResult.isEmpty ? "nenhuma" : renewResult)")
+        return l.joined(separator: "\n")
+    }
+}

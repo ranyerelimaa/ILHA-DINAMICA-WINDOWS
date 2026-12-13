@@ -20,6 +20,8 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN_DIR/Claudinho" "$APP/Contents/MacOS/Claudinho"
 cp Info.plist "$APP/Contents/Info.plist"
+# carimbo da versão (data e hora da compilação): aparece no menu, para saber se o app novo está rodando
+/usr/libexec/PlistBuddy -c "Set :CFBundleVersion $(date +%Y.%m.%d.%H%M)" "$APP/Contents/Info.plist" || true
 
 echo "==> Gerando o ícone..."
 TMP="$(mktemp -d)"
@@ -39,10 +41,13 @@ codesign --force --deep --sign - "$APP"
 echo "Pronto: $(pwd)/$APP"
 
 if [ "${1:-}" = "--instalar" ]; then
+    # fecha o Claudinho que estiver aberto e espera ele sair de verdade (senão o novo não abre)
     pkill -x Claudinho 2>/dev/null || true
+    for _ in 1 2 3 4 5 6 7 8 9 10; do pgrep -x Claudinho >/dev/null || break; sleep 0.5; done
+    pkill -9 -x Claudinho 2>/dev/null || true
     rm -rf "/Applications/Claudinho.app"
     cp -R "$APP" /Applications/
     xattr -dr com.apple.quarantine /Applications/Claudinho.app 2>/dev/null || true
     open /Applications/Claudinho.app
-    echo "Instalado em /Applications/Claudinho.app e aberto."
+    echo "Instalado em /Applications/Claudinho.app e aberto (versão $(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' /Applications/Claudinho.app/Contents/Info.plist))."
 fi

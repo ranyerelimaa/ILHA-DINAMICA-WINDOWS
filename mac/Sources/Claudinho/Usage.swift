@@ -39,10 +39,15 @@ final class UsageService {
             let r = Shell.run("/usr/bin/security", ["find-generic-password", "-s", "Claude Code-credentials"] + extra + ["-w"], timeout: 20)
             if r.0 == 0, let d = r.1.trimmingCharacters(in: .whitespacesAndNewlines).data(using: .utf8),
                let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any], let o = j["claudeAiOauth"] as? [String: Any] {
+                DispatchQueue.main.async { Diag.shared.credsSource = extra.isEmpty ? "Chaves (item sem conta)" : "Chaves" }
                 return o
             }
         }
-        if let j = readJSON(Paths.claudeCredsFile) as? [String: Any], let o = j["claudeAiOauth"] as? [String: Any] { return o }
+        if let j = readJSON(Paths.claudeCredsFile) as? [String: Any], let o = j["claudeAiOauth"] as? [String: Any] {
+            DispatchQueue.main.async { Diag.shared.credsSource = "~/.claude/.credentials.json" }
+            return o
+        }
+        DispatchQueue.main.async { Diag.shared.credsSource = "não achei o login do Claude Code" }
         return nil
     }
 
@@ -78,7 +83,9 @@ final class UsageService {
         }
         // login vencido: pede para o Claude Code renovar, mas tenta assim mesmo (ele pode já ter renovado)
         let now = Date().timeIntervalSince1970 * 1000
-        if let exp = (c["expiresAt"] as? NSNumber)?.doubleValue, exp < now + 60_000 { renew() }
+        let exp = (c["expiresAt"] as? NSNumber)?.doubleValue
+        Diag.shared.tokenExpires = exp.map { Date(timeIntervalSince1970: $0 / 1000) }
+        if let exp = exp, exp < now + 60_000 { renew() }
         var req = URLRequest(url: UsageService.url, timeoutInterval: 20)
         req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         req.setValue("oauth-2025-04-20", forHTTPHeaderField: "anthropic-beta")
@@ -86,6 +93,7 @@ final class UsageService {
             DispatchQueue.main.async {
                 self.fetching = false
                 let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+                Diag.shared.lastHTTP = code
                 if code == 401 { self.renew(); self.fail("Renovando o login..."); return }
                 if code == 429 { self.blockedUntil = Date().addingTimeInterval(180); self.fail("Muitas consultas, já já tento de novo"); return }
                 guard err == nil, code == 200, let data = data, let j = try? JSONSerialization.jsonObject(with: data),
@@ -97,6 +105,7 @@ final class UsageService {
                     Log.write("Uso atualizado: 5h \(u.five.map(String.init) ?? "-")%, semana \(u.week.map(String.init) ?? "-")%")
                 }
                 self.current = u; self.error = nil
+                Diag.shared.usageOk = Date()
                 self.onUpdate?(u, nil)
             }
         }.resume()
@@ -104,6 +113,7 @@ final class UsageService {
 
     private func fail(_ msg: String) {
         Log.write("Falha ao atualizar o uso: \(msg)")
+        Diag.shared.usageError = msg; Diag.shared.usageErrorAt = Date()
         error = msg
         onUpdate?(msg == "NOLOGIN" ? nil : current, msg)
     }
@@ -113,8 +123,11 @@ final class UsageService {
         if renewing || Date().timeIntervalSince(lastRenew) < 5 * 60 { return }
         renewing = true; lastRenew = Date()
         Log.write("Renovando login pelo Claude Code...")
-        Shell.claude(["-p", "ok", "--model", "haiku"], input: "", timeout: 120) { _, _ in
+        Shell.claude(["-p", "ok", "--model", "haiku"], input: "", timeout: 120) { code, out in
             self.renewing = false
+            let tail = out.trimmingCharacters(in: .whitespacesAndNewlines).suffix(120)
+            Diag.shared.renewResult = code == 0 ? "ok" : "falhou (código \(code)) \(tail)"
+            Log.write("Renovação do login: \(Diag.shared.renewResult)")
             self.refresh(force: true)
         }
     }

@@ -13,7 +13,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     lazy var settings = SettingsController(brain: brain)
 
     func applicationDidFinishLaunching(_ n: Notification) {
-        Log.write("Iniciado")
+        Log.write("Iniciado (versão \(Diag.buildStamp))")
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         statusItem.button?.imagePosition = .imageLeading
         menu.delegate = self
@@ -115,6 +115,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let b = brain, cfg = brain.cfg
         let head = NSMenuItem(title: b.five.map { "Claude 5h: \($0)% · semana: \(b.week.map { "\($0)%" } ?? "--")" } ?? "Claude: \(b.usageNote.isEmpty ? "carregando..." : b.usageNote)", action: nil, keyEquivalent: "")
         head.isEnabled = false; menu.addItem(head)
+        if !b.usageNote.isEmpty && b.five != nil {
+            let n = NSMenuItem(title: "   " + b.usageNote, action: nil, keyEquivalent: ""); n.isEnabled = false; menu.addItem(n)
+        }
         menu.addItem(.separator())
         item("Falar com o Claudinho...   (⌃⌥C)", menu) { [weak self] in self?.openInput() }
         item("Abrir o Claude", menu) { b.openClaude() }
@@ -203,6 +206,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(.separator())
         item("Atualizar uso agora", menu) { b.usageSvc.refresh(force: true) }
         item("Abrir página de uso", menu) { b.runAction("usage") }
+        item("Diagnóstico (versão \(Diag.buildStamp))...", menu) { [weak self] in self?.settings.show(.sobre) }
         item("Sair", menu, key: "q") { NSApp.terminate(nil) }
     }
 

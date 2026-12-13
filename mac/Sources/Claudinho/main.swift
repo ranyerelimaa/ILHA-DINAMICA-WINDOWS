@@ -45,6 +45,15 @@ if args.contains("--autoteste") {
     print("reset: \(formatReset(Date().addingTimeInterval(3 * 3600 + 120)))")
     exit(falhas == 0 ? 0 : 1)
 }
+if let i = args.firstIndex(of: "--seta-no-topo") {
+    // teste do GitHub Actions: põe a seta no meio do topo da tela, em cima da ilha (como uma pessoa faria)
+    let b = CGDisplayBounds(CGMainDisplayID())
+    let y = i + 1 < args.count ? Double(args[i + 1]) ?? 3 : 3
+    let p = CGPoint(x: b.midX, y: b.minY + y)
+    CGWarpMouseCursorPosition(p)
+    CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: p, mouseButton: .left)?.post(tap: .cghidEventTap)
+    exit(0)
+}
 if args.contains("--instalar-hooks") {
     print(Hook.install())
     exit(0)
