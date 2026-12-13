@@ -93,6 +93,20 @@ jobs:
             kill $PID 2>/dev/null; sleep 1
           done
           $APP --seta-no-topo 600
+          # o vigia percebe um congelamento e grava o registro sozinho?
+          LOG="$HOME/Library/Application Support/Claudinho/log.txt"; : > "$LOG"
+          CLAUDINHO_DEMO=compact CLAUDINHO_TESTE_TRAVA=1 $APP & PID=$!
+          sleep 22; kill $PID 2>/dev/null
+          T=$(ls -t "$HOME/Library/Application Support/Claudinho"/trava-*.txt 2>/dev/null | head -1)
+          if grep -q "congelou" "$LOG" && [ -n "$T" ] && grep -q "main-thread" "$T"; then
+            echo "::notice title=Vigia de congelamento::funcionou ($(basename "$T"))"
+          else echo "::error title=Vigia de congelamento::não registrou"; cat "$LOG"; exit 1; fi
+          # e lê o relatório de queda do macOS?
+          $APP & PID=$!; sleep 4; kill -SEGV $PID; sleep 8
+          ls -t ~/Library/Logs/DiagnosticReports/ | head -5
+          : > "$LOG"; $APP & PID=$!; sleep 6; kill $PID
+          if grep -q "Queda anterior encontrada" "$LOG"; then echo "::notice title=Leitura da queda::$(grep 'Queda anterior' "$LOG" | head -1 | cut -c1-900)"
+          else echo "::warning title=Leitura da queda::não achou o relatório (o macOS do CI pode não gerar)"; fi
 
       - name: Foto da ilha (seta em cima)
         working-directory: mac

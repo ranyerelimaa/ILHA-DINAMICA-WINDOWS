@@ -53,6 +53,17 @@ final class IslandController {
             self?.brain.notch = NotchGeometry.current(); self?.place()
         }
         timer = repeatEvery( 0.05) { [weak self] in self?.trackMouse() }
+        // editando a ilha: um clique fora dela termina a edição (como nos widgets do Mac)
+        NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+            guard let self, self.brain.editing else { return }
+            Log.write("Edição da ilha: clique fora, terminando")
+            self.brain.stopEditing()
+        }
+        NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown]) { [weak self] e in
+            if let self, self.brain.editing, e.window !== self.panel { Log.write("Edição da ilha: clique em outra janela, terminando"); self.brain.stopEditing() }
+            else if let self, self.brain.editing { Log.write("Edição da ilha: clique na ilha em \(Int(e.locationInWindow.x)),\(Int(e.locationInWindow.y)) (ignora seta: \(self.panel.ignoresMouseEvents))") }
+            return e
+        }
     }
 
     /// Esconder em tela cheia: sem "fullScreenAuxiliary" o macOS não mostra a ilha nos apps em tela cheia.

@@ -300,6 +300,12 @@ final class Diag {
         l.append("Uso: 5h \(brain.five.map { "\($0)%" } ?? "--")  ·  semana \(brain.week.map { "\($0)%" } ?? "--")  ·  último ok: \(d(usageOk))")
         l.append("Uso, último erro: \(usageError.isEmpty ? "nenhum" : usageError) (\(d(usageErrorAt)))  ·  HTTP \(lastHTTP)")
         l.append("Login: \(credsSource.isEmpty ? "não lido" : credsSource)  ·  vence: \(d(tokenExpires))  ·  renovação: \(renewResult.isEmpty ? "nenhuma" : renewResult)")
+        let w = Watchdog.shared
+        if !w.hangSummary.isEmpty { l.append("— Último congelamento —\n" + w.hangSummary) }
+        if !w.crashSummary.isEmpty { l.append("— Última queda —\n" + w.crashSummary) }
+        if let log = try? String(contentsOf: Paths.log, encoding: .utf8) {
+            l.append("— Log (fim) —\n" + log.split(separator: "\n").suffix(25).joined(separator: "\n"))
+        }
         return l.joined(separator: "\n")
     }
 }

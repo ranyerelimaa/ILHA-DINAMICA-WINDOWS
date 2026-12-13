@@ -402,8 +402,8 @@ final class Brain: ObservableObject {
     }
 
     // ================= Editar a ilha (como um "workspace") =================
-    func startEditing() { editing = true; updateMode() }
-    func stopEditing() { editing = false; pinUntil = .distantPast; updateMode() }
+    func startEditing() { Log.write("Edição da ilha: começou"); editing = true; updateMode(); Log.write("Edição da ilha: modo \(mode)") }
+    func stopEditing() { Log.write("Edição da ilha: terminou"); editing = false; pinUntil = .distantPast; updateMode() }
 
     func removeWidget(_ id: String) { cfg.setWidgetIds(cfg.widgetIds.filter { $0 != id }); widgetsChanged() }
     func addWidget(_ id: String) { var l = cfg.widgetIds; if !l.contains(id) { l.append(id) }; cfg.setWidgetIds(l); widgetsChanged() }
