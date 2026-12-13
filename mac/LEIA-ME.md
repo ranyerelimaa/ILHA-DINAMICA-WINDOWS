@@ -119,6 +119,7 @@ Usa as mesmas chaves do Windows, mais estas:
 | `ilha_abrir_com_clique` | `false` | `true` = só abre ao clicar |
 | `ilha_atraso_abrir_ms` / `ilha_tempo_fechar_ms` | `0` / `400` | Espera antes de abrir / tempo aberta depois que a seta sai |
 | `ilha_tela` | `"automatica"` | `automatica` (tela com notch) ou `principal` |
+| `mostrar_icone_barra` | `true` | `false` esconde o ícone da barra de menus; o menu abre pela engrenagem da ilha aberta ou pelo clique direito na ilha |
 | `ilha_som_alerta` | `true` | Som nos alertas |
 | `ilha_compacta_esquerda` | `"personagem"` | Lado esquerdo da ilha fechada: `personagem`, `relogio`, `bateria`, `clima`, `cpu` ou `nada` |
 | `widgets_personalizados` | 1 exemplo | `{ "nome": "Docker", "tipo": "comando", "valor": "docker ps -q \| wc -l", "intervalo_seg": 60 }` (tipos: `comando`, `link`, `app`, `texto`). Para aparecer, o id `custom:Nome` precisa estar em `ilha_widgets` (a janela faz isso sozinha) |

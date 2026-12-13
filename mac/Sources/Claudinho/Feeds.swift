@@ -101,7 +101,7 @@ final class Feeds: NSObject, XMLParserDelegate {
 
 // ================= Calendário e Lembretes do Mac (EventKit) =================
 
-struct AgendaItem { let time: String; let title: String; let color: NSColor }
+struct AgendaItem { let time: String; let title: String; let color: NSColor; var start: Date? = nil; var allDay = false }
 
 final class SystemAgenda {
     private let store = EKEventStore()
@@ -146,7 +146,7 @@ final class SystemAgenda {
                         let today = Calendar.current.isDateInToday(e.startDate)
                         f.dateFormat = e.isAllDay ? (today ? "'hoje'" : "'amanhã'") : (today ? "HH:mm" : "'amanhã' HH:mm")
                         let t = e.startDate <= now && !e.isAllDay ? "agora" : f.string(from: e.startDate)
-                        return AgendaItem(time: t, title: e.title ?? "(sem título)", color: e.calendar.color ?? .systemBlue)
+                        return AgendaItem(time: t, title: e.title ?? "(sem título)", color: e.calendar.color ?? .systemBlue, start: e.startDate, allDay: e.isAllDay)
                     }
                 DispatchQueue.main.async { self.events = evs }
                 }
@@ -175,25 +175,30 @@ final class SystemAgenda {
 
 // ================= Música tocando (app Música ou Spotify, via AppleScript) =================
 
-struct NowPlaying: Equatable { let app: String; let title: String; let artist: String; let playing: Bool }
+struct NowPlaying: Equatable { let app: String; let title: String; let artist: String; let playing: Bool; var artwork: String = "" }
 
 enum Music {
     /// Só pergunta para apps que já estão abertos (não abre nenhum app sozinho).
     static func read() -> NowPlaying? {
         let running = NSWorkspace.shared.runningApplications.compactMap { $0.bundleIdentifier }
         for (bundle, name) in [("com.spotify.client", "Spotify"), ("com.apple.Music", "Music")] where running.contains(bundle) {
+            // capa: o Spotify dá o endereço da imagem; o Música não (usa o ícone do app)
+            let awLine = name == "Spotify" ? "try\nset aw to artwork url of current track\nend try" : ""
             let script = """
             tell application "\(name)"
               if player state is stopped then return ""
               set st to "0"
               if player state is playing then set st to "1"
-              return st & "|" & (name of current track) & "|" & (artist of current track)
+              set aw to ""
+              \(awLine)
+              return st & "|" & (name of current track) & "|" & (artist of current track) & "|" & aw
             end tell
             """
             let r = Shell.run("/usr/bin/osascript", ["-e", script], timeout: 5)
             let parts = r.1.trimmingCharacters(in: .whitespacesAndNewlines).components(separatedBy: "|")
             if r.0 == 0, parts.count >= 3, !parts[1].isEmpty {
-                return NowPlaying(app: name == "Music" ? "Música" : name, title: parts[1], artist: parts[2], playing: parts[0] == "1")
+                return NowPlaying(app: name == "Music" ? "Música" : name, title: parts[1], artist: parts[2], playing: parts[0] == "1",
+                                  artwork: parts.count >= 4 ? parts[3] : "")
             }
         }
         return nil

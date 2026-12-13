@@ -67,6 +67,11 @@ extension View {
     @ViewBuilder func `if`<V: View>(_ cond: Bool, _ f: (Self) -> V) -> some View { if cond { f(self) } else { self } }
 }
 
+struct IslandContentSizeKey: PreferenceKey {
+    static var defaultValue: CGSize = .zero
+    static func reduce(value: inout CGSize, nextValue: () -> CGSize) { let n = nextValue(); value = CGSize(width: max(value.width, n.width), height: max(value.height, n.height)) }
+}
+
 struct IslandSizeKey: PreferenceKey {
     static var defaultValue: CGSize = .zero
     static func reduce(value: inout CGSize, nextValue: () -> CGSize) { value = nextValue() }
@@ -119,16 +124,41 @@ struct IslandBody: View {
     var topPad: CGFloat { notch.hasNotch ? notch.height + 4 : 10 }
     var icoMood: String { !brain.working.isEmpty ? "desk" : (["tired", "exhausted"].contains(brain.mood) ? "yawn" : "happy") }
 
+    /// tamanho da "pílula" preta: segue o conteúdo com uma mola, como a Dynamic Island da Apple
+    @State private var size: CGSize = .zero
+    static let grow = Animation.spring(response: 0.5, dampingFraction: 0.74)    // abre com um leve quique
+    static let shrink = Animation.spring(response: 0.38, dampingFraction: 0.9)  // fecha mais seco
+
     var body: some View {
-        content
-            .padding(.horizontal, 8)   // espaço das curvinhas do topo
-            .background(islandBackground)
-            .animation(.spring(response: 0.38, dampingFraction: 0.8), value: brain.mode)
+        ZStack(alignment: .top) {
+            islandBackground
+                .frame(width: size.width, height: size.height)
+            content
+                .padding(.horizontal, 8)   // espaço das curvinhas do topo
+                .fixedSize()
+                .background(GeometryReader { g in Color.clear.preference(key: IslandContentSizeKey.self, value: g.size) })
+        }
+        // o conteúdo é revelado pela forma enquanto ela cresce (e escondido enquanto encolhe)
+        .frame(width: size.width, height: size.height, alignment: .top)
+        .clipShape(NotchShape(radius: radius))
+        .onPreferenceChange(IslandContentSizeKey.self) { new in
+            guard abs(new.width - size.width) > 0.5 || abs(new.height - size.height) > 0.5 else { return }
+            if size == .zero { size = new; return }
+            let growing = new.width * new.height > size.width * size.height
+            withAnimation(growing ? Self.grow : Self.shrink) { size = new }
+        }
+        .animation(Self.grow, value: brain.mode)
     }
+
+    static let reveal = AnyTransition.asymmetric(
+        insertion: .opacity.combined(with: .scale(scale: 0.86, anchor: .top)).animation(.spring(response: 0.42, dampingFraction: 0.8).delay(0.08)),
+        removal: .opacity.combined(with: .scale(scale: 0.9, anchor: .top)).animation(.easeIn(duration: 0.12)))
+
+    var radius: CGFloat { brain.mode == .compact ? (notch.hasNotch ? 12 : 16) : 26 }
 
     /// estilo "clássico" (preto, some no notch) ou "vidro" (translúcido)
     @ViewBuilder var islandBackground: some View {
-        let shape = NotchShape(radius: brain.mode == .compact ? (notch.hasNotch ? 12 : 16) : 26)
+        let shape = NotchShape(radius: radius)
         if brain.cfg.string("ilha_estilo", "classico") == "vidro" && brain.mode != .compact {
             ZStack {
                 shape.fill(.ultraThinMaterial)
@@ -141,9 +171,11 @@ struct IslandBody: View {
 
     @ViewBuilder var content: some View {
         switch brain.mode {
-        case .compact: compact.transition(.opacity)
-        case .expanded: expanded.transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top)))
-        case .notif: notif.transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top)))
+        // o conteúdo novo aparece um pouco depois da forma começar a crescer, saindo do notch
+        case .compact: compact.transition(.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.2).delay(0.12)),
+                                                      removal: .opacity.animation(.easeIn(duration: 0.08))))
+        case .expanded: expanded.transition(Self.reveal)
+        case .notif: notif.transition(Self.reveal)
         }
     }
 
@@ -197,7 +229,7 @@ struct IslandBody: View {
     /// o que fica à esquerda na ilha compacta: o Claudinho ou, sem ele, um mini widget
     var leftChoice: String {
         let c = brain.cfg.string("ilha_compacta_esquerda", "personagem")
-        if c == "personagem" { return brain.cfg.showCharacter ? "personagem" : "nada" }
+        if c == "personagem" { return brain.cfg.showCharacter ? "personagem" : "auto" }
         return c
     }
 
@@ -205,6 +237,7 @@ struct IslandBody: View {
         let small = Font.system(size: 12, weight: .semibold).monospacedDigit()
         switch leftChoice {
         case "personagem": Ticking(ticker: brain.ticker) { t in PixelMascot(mood: icoMood, frame: t / 3, skin: brain.skin, size: size) }
+        case "auto": AutoWing(brain: brain, size: size)
         case "relogio":
             Text(Self.hhmm.string(from: Date())).font(small).foregroundColor(Theme.text)
         case "bateria":
@@ -261,6 +294,11 @@ struct IslandBody: View {
                     }
                 }
                 Spacer()
+                // engrenagem: abre o menu do Claudinho (útil com o ícone da barra escondido)
+                Button { NotificationCenter.default.post(name: .claudinhoShowMenu, object: nil) } label: {
+                    Image(systemName: "gearshape.fill").font(.system(size: 15)).foregroundColor(Theme.muted)
+                        .frame(width: 28, height: 28).background(Circle().fill(Color.white.opacity(0.08)))
+                }.buttonStyle(.plain).help("Menu e ajustes do Claudinho")
                 ZStack {
                     Ring(pct: brain.five, color: Theme.usage(brain.five), size: 44, line: 5)
                     Text(brain.five.map { "\($0)%" } ?? "--").font(.system(size: 12, weight: .semibold)).foregroundColor(Theme.text)
@@ -621,6 +659,81 @@ struct WidgetArea: View {
     }
 }
 
+/// Lado esquerdo automático da ilha fechada, por prioridade:
+/// compromisso começando (até 15 min) > música tocando (capa + onda) > estado do Claude Code.
+struct AutoWing: View {
+    @ObservedObject var brain: Brain
+    let size: CGFloat
+    private let small = Font.system(size: 11, weight: .semibold).monospacedDigit()
+
+    var body: some View {
+        if let e = brain.upcomingEvent, let st = e.start {
+            let mins = Int(ceil(st.timeIntervalSinceNow / 60))
+            HStack(spacing: 4) {
+                Image(systemName: "calendar").font(.system(size: 11, weight: .semibold)).foregroundColor(Color(nsColor: e.color))
+                Text(mins <= 0 ? "agora" : "\(mins) min").font(small).foregroundColor(Theme.text).lineLimit(1)
+            }
+            .help("\(e.title) às \(e.time)")
+        } else if let np = brain.nowPlaying, np.playing {
+            HStack(spacing: 5) {
+                artwork(np).frame(width: size - 2, height: size - 2).clipShape(RoundedRectangle(cornerRadius: 4))
+                Ticking(ticker: brain.ticker) { t in Equalizer(t: t) }.frame(width: 16, height: 12)
+            }
+            .help("\(np.title) · \(np.artist)")
+        } else {
+            claude
+        }
+    }
+
+    @ViewBuilder func artwork(_ np: NowPlaying) -> some View {
+        if let u = URL(string: np.artwork), !np.artwork.isEmpty {
+            AsyncImage(url: u) { img in img.resizable().scaledToFill() } placeholder: { appIcon(np) }
+        } else { appIcon(np) }
+    }
+    func appIcon(_ np: NowPlaying) -> some View {
+        let path = np.app == "Spotify" ? "/Applications/Spotify.app" : "/System/Applications/Music.app"
+        return Image(nsImage: NSWorkspace.shared.icon(forFile: path)).resizable()
+    }
+
+    @ViewBuilder var claude: some View {
+        switch brain.claudeState {
+        case "esperando":
+            Ticking(ticker: brain.ticker) { t in
+                Image(systemName: "bell.fill").font(.system(size: 12, weight: .semibold)).foregroundColor(Theme.warn)
+                    .rotationEffect(.degrees(sin(Double(t) / 1.5) * 14))
+            }.help("O Claude está esperando você")
+        case "trabalhando":
+            Ticking(ticker: brain.ticker) { t in
+                HStack(spacing: 3) {
+                    ForEach(0..<3) { i in
+                        Circle().fill(Theme.acc).frame(width: 5, height: 5)
+                            .opacity(0.35 + 0.65 * max(0, sin(Double(t) / 2.5 - Double(i) * 0.9)))
+                    }
+                }
+            }.help("O Claude está trabalhando")
+        case "pronto":
+            Image(systemName: "checkmark.circle.fill").font(.system(size: 13, weight: .semibold)).foregroundColor(Theme.ok)
+                .help("O Claude terminou")
+        default:
+            Image(systemName: "sparkle").font(.system(size: 12, weight: .semibold)).foregroundColor(Theme.acc.opacity(0.75))
+                .help("Claude parado")
+        }
+    }
+}
+
+/// barrinhas de "onda" de música
+struct Equalizer: View {
+    let t: Int
+    var body: some View {
+        HStack(alignment: .center, spacing: 2) {
+            ForEach(0..<4) { i in
+                let h = 0.3 + 0.7 * abs(sin(Double(t) / 2.2 + Double(i) * 1.3))
+                Capsule().fill(Theme.ok).frame(width: 2.5, height: max(3, 12 * h))
+            }
+        }
+    }
+}
+
 /// Área dos widgets com altura adaptativa: mede o conteúdo e usa só essa altura
 /// (antes um frame com maxHeight esticava a ilha até o limite e deixava um vazio enorme).
 struct AdaptiveWidgetArea: View {
@@ -681,6 +794,7 @@ struct EditBar: View {
     }
 }
 
+extension Notification.Name { static let claudinhoShowMenu = Notification.Name("claudinhoShowMenu") }
 extension Notification.Name { static let claudinhoOpenSettings = Notification.Name("claudinhoOpenSettings") }
 
 // ================= Bandeja de arquivos =================

@@ -138,10 +138,42 @@ final class Brain: ObservableObject {
     private var needsAnimation: Bool {
         if flash != nil { return true }
         if cfg.showCharacter && (mode == .expanded || cfg.string("ilha_compacta_esquerda", "personagem") == "personagem") { return true }
+        // ilha fechada automática: onda da música, pontinhos do "trabalhando", sininho do "esperando"
+        if autoLeft && mode == .compact && upcomingEvent == nil {
+            if nowPlaying?.playing == true { return true }
+            if ["trabalhando", "esperando"].contains(claudeState) { return true }
+        }
         return false
     }
 
     private var lastMusicRead = Date.distantPast
+    // estado do Claude Code para a ilha fechada
+    @Published var waitingSince: Date?
+    @Published var lastStopAt: Date?
+
+    /// "esperando" (pediu algo), "trabalhando", "pronto" (respondeu há pouco) ou "parado"
+    var claudeState: String {
+        if let w = waitingSince, Date().timeIntervalSince(w) < 1800 { return "esperando" }
+        if !working.isEmpty { return "trabalhando" }
+        if let s = lastStopAt, Date().timeIntervalSince(s) < 300 { return "pronto" }
+        return "parado"
+    }
+
+    /// compromisso que começa em até 15 min (ou começou há até 5)
+    var upcomingEvent: AgendaItem? {
+        let now = Date()
+        return agenda.events.first { e in
+            guard !e.allDay, let st = e.start else { return false }
+            let d = st.timeIntervalSince(now)
+            return d <= 15 * 60 && d >= -5 * 60
+        }
+    }
+
+    /// a ilha fechada está no modo automático (Claude / música / compromisso)?
+    var autoLeft: Bool {
+        let c = cfg.string("ilha_compacta_esquerda", "personagem")
+        return c == "auto" || (c == "personagem" && !cfg.showCharacter)
+    }
     private var musicReading = false
     private var lastHoverUsage = Date.distantPast
     private var lastHoverLog = Date.distantPast
@@ -152,7 +184,9 @@ final class Brain: ObservableObject {
         // redesenha só 1x por segundo com a ilha aberta (ou trabalhando); fechada, 1x por minuto basta
         let sec = Calendar.current.component(.second, from: Date())
         if mode != .compact || !working.isEmpty || sec == 0 { clock &+= 1 }
-        if mode == .expanded && !musicReading && Date().timeIntervalSince(lastMusicRead) >= 2 && cfg.widgets.contains(.musica) {
+        let musicEvery: Double = mode == .expanded ? 2 : 5
+        let wantMusic = (mode == .expanded && cfg.widgets.contains(.musica)) || autoLeft
+        if wantMusic && !musicReading && Date().timeIntervalSince(lastMusicRead) >= musicEvery {
             lastMusicRead = Date(); musicReading = true
             DispatchQueue.global(qos: .utility).async {
                 let np = Music.read()
@@ -198,7 +232,7 @@ final class Brain: ObservableObject {
 
     func refreshAgenda() {
         let w = cfg.widgets
-        agenda.refresh(calendar: w.contains(.calendario), reminders: w.contains(.lembretes))
+        agenda.refresh(calendar: w.contains(.calendario) || autoLeft, reminders: w.contains(.lembretes))
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self.widgetsVersion += 1 }
     }
 
@@ -509,9 +543,9 @@ final class Brain: ObservableObject {
         for ev in evs {
             let sid = (ev["sessao"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "sem-id"
             switch ev["tipo"] as? String {
-            case "start": working[sid] = Date()
-            case "stop": lastStop = ev; working[sid] = nil; usageSvc.refresh(soon: true)
-            case "notification": lastNote = ev
+            case "start": working[sid] = Date(); waitingSince = nil
+            case "stop": lastStop = ev; working[sid] = nil; usageSvc.refresh(soon: true); lastStopAt = Date(); waitingSince = nil
+            case "notification": lastNote = ev; waitingSince = Date()
             default: break
             }
         }

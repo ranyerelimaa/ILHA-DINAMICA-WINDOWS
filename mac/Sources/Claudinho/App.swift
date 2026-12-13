@@ -14,6 +14,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationDidFinishLaunching(_ n: Notification) {
         Log.write("Iniciado (versão \(Diag.buildStamp))")
+        // lado esquerdo automático (Claude, música, compromisso) para quem esconde o personagem
+        if !UserDefaults.standard.bool(forKey: "esquerdaAuto") {
+            UserDefaults.standard.set(true, forKey: "esquerdaAuto")
+            if !brain.cfg.showCharacter && ["relogio", "nada", "bateria"].contains(brain.cfg.string("ilha_compacta_esquerda", "personagem")) {
+                brain.cfg.set("ilha_compacta_esquerda", "auto")
+            }
+        }
         // a hora no notch saiu do padrão (pedido do usuário): quem tinha "relogio" passa para "nada" uma vez
         if !UserDefaults.standard.bool(forKey: "semHoraNoNotch") {
             UserDefaults.standard.set(true, forKey: "semHoraNoNotch")
@@ -30,6 +37,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         brain.inputOpener = { [weak self] p in self?.openInput(p) }
         hotkey = Hotkey { [weak self] in self?.openInput() }
         NotificationCenter.default.addObserver(forName: .claudinhoAppearanceChanged, object: nil, queue: .main) { [weak self] _ in self?.appearanceChanged() }
+        NotificationCenter.default.addObserver(forName: .claudinhoShowMenu, object: nil, queue: .main) { [weak self] _ in
+            guard let self = self else { return }
+            self.buildMenu()
+            self.menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
+        }
         NotificationCenter.default.addObserver(forName: .claudinhoOpenSettings, object: nil, queue: .main) { [weak self] _ in
             self?.brain.collapse()   // a ilha aberta não pode ficar por cima da janela de Ajustes
             self?.settings.show(.widgets)
@@ -46,7 +58,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 brain.cfg.setWidgetIds(HoverWidget.allCases.map { $0.rawValue } + brain.cfg.customWidgets.map { $0.id })
             }
             if ProcessInfo.processInfo.environment["CLAUDINHO_SEM_PERSONAGEM"] != nil {
-                brain.cfg.set("mostrar_personagem", false); brain.cfg.set("ilha_compacta_esquerda", "nada")
+                brain.cfg.set("mostrar_personagem", false); brain.cfg.set("ilha_compacta_esquerda", "auto")
             }
             if let e = ProcessInfo.processInfo.environment["CLAUDINHO_ESTILO"] {
                 brain.cfg.set("ilha_estilo", e); brain.cfg.set("ilha_layout", "lista")
@@ -86,6 +98,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func updateStatusItem() {
+        // ícone na barra pode ser escondido; a engrenagem da ilha (e o clique direito nela) abrem o menu.
+        // Se a ilha também estiver desligada, o ícone volta (senão não teria como abrir nada).
+        statusItem.isVisible = brain.cfg.bool("mostrar_icone_barra") || !brain.cfg.bool("ilha_dinamica")
         guard let b = statusItem.button else { return }
         if brain.cfg.showCharacter {
             let img = Mascot.image(moodFor(brain.five) == "exhausted" || moodFor(brain.five) == "tired" ? "yawn" : "happy", 0, skin: brain.skin)
@@ -162,7 +177,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         let isl = sub("Ilha dinâmica", menu)
         item("Mostrar a ilha no topo da tela", isl, checked: cfg.bool("ilha_dinamica")) { [weak self] in
-            cfg.toggle("ilha_dinamica"); self?.island.setVisible(cfg.bool("ilha_dinamica"))
+            cfg.toggle("ilha_dinamica"); self?.island.setVisible(cfg.bool("ilha_dinamica")); self?.updateStatusItem()
         }
         item("Texto embaixo do notch (status, dicas, notícias)", isl, checked: cfg.bool("ilha_texto_compacto")) { cfg.toggle("ilha_texto_compacto"); b.objectWillChange.send() }
         item("Notícias locais na rotação", isl, checked: cfg.bool("ilha_noticias")) { cfg.toggle("ilha_noticias"); b.feeds.resetNews() }
@@ -204,6 +219,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         item("Abrir arquivo de configurações", conf) { Self.openConfig() }
         item("Recarregar configurações", conf) { [weak self] in cfg.load(); b.updateSkin(); self?.island.applySpaces(); b.say("Configurações recarregadas!", secs: 3) }
         item("Mostrar contador na barra de menus", conf, checked: cfg.bool("contador_na_barra")) { [weak self] in cfg.toggle("contador_na_barra"); self?.updateStatusItem() }
+        item("Mostrar o ícone na barra de menus", conf, checked: cfg.bool("mostrar_icone_barra")) { [weak self] in
+            cfg.toggle("mostrar_icone_barra"); self?.updateStatusItem()
+            if !cfg.bool("mostrar_icone_barra") { b.say("Escondi o ícone. Para abrir o menu, passe a seta na ilha e clique na engrenagem (ou clique com o botão direito na ilha).", secs: 8) }
+        }
         let login = SMAppService.mainApp.status == .enabled
         item("Abrir junto com o Mac", conf, checked: login) {
             do { if login { try SMAppService.mainApp.unregister() } else { try SMAppService.mainApp.register() } }
