@@ -65,6 +65,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
                 guard let b = self?.brain else { return }
+                let env = ProcessInfo.processInfo.environment
+                if let c = env["CLAUDINHO_CLIMA"] {
+                    let p = c.split(separator: "|")
+                    b.feeds.weather = Weather(cond: p.count > 1 ? String(p[1]) : "Ensolarado", temp: Int(p[0]) ?? 28)
+                }
+                if let sl = env["CLAUDINHO_SLIDE"], let n = Int(sl) { b.idleSlideFixed = true; b.idleSlide = n }
                 switch demo {
                 case "expanded": b.pin(9999)
                 case "editing": b.startEditing()

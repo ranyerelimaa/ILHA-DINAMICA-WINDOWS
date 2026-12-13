@@ -83,6 +83,15 @@ jobs:
         if: contains(github.event.head_commit.message, '[fotos-seta]')
         run: SETA=5 ./ci-foto.sh seta "CLAUDINHO_NOTCH=200x32"
 
+      - name: Fotos da ilha fechada (Claude parado alternando)
+        working-directory: mac
+        continue-on-error: true
+        if: contains(github.event.head_commit.message, '[fotos-parado]')
+        run: |
+          ./ci-foto.sh parado-clima "CLAUDINHO_DEMO=compact CLAUDINHO_NOTCH=200x32 CLAUDINHO_SEM_PERSONAGEM=1 CLAUDINHO_CLIMA=28|Parcialmente_nublado CLAUDINHO_SLIDE=0" ilha 60
+          ./ci-foto.sh parado-data "CLAUDINHO_DEMO=compact CLAUDINHO_NOTCH=200x32 CLAUDINHO_SEM_PERSONAGEM=1 CLAUDINHO_CLIMA=28|Ensolarado CLAUDINHO_SLIDE=1" ilha 60
+          ./ci-foto.sh parado-alterna "CLAUDINHO_DEMO=compact CLAUDINHO_NOTCH=200x32 CLAUDINHO_SEM_PERSONAGEM=1 CLAUDINHO_CLIMA=31|Ensolarado" ilha 60
+
       - name: Foto da ilha (poucos widgets, tamanho adaptativo)
         working-directory: mac
         continue-on-error: true
