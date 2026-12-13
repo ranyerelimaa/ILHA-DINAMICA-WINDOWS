@@ -342,7 +342,7 @@ final class Brain: ObservableObject {
         let wantS = w.contains(.atalhos), wantN = w.contains(.notas)
         DispatchQueue.global(qos: .utility).async {
             let sc = wantS ? MacApps.shortcuts() : []
-            let nt = wantN ? MacApps.recentNotes() : ([], nil)
+            let nt: (notes: [String], error: String?) = wantN ? MacApps.recentNotes() : (notes: [], error: nil)
             DispatchQueue.main.async {
                 if sc != self.shortcuts { self.shortcuts = sc }
                 if nt.notes != self.notes { self.notes = nt.notes }
