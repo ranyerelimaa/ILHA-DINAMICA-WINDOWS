@@ -67,6 +67,11 @@ extension View {
     @ViewBuilder func `if`<V: View>(_ cond: Bool, _ f: (Self) -> V) -> some View { if cond { f(self) } else { self } }
 }
 
+struct IslandContentSizeKey: PreferenceKey {
+    static var defaultValue: CGSize = .zero
+    static func reduce(value: inout CGSize, nextValue: () -> CGSize) { let n = nextValue(); value = CGSize(width: max(value.width, n.width), height: max(value.height, n.height)) }
+}
+
 struct IslandSizeKey: PreferenceKey {
     static var defaultValue: CGSize = .zero
     static func reduce(value: inout CGSize, nextValue: () -> CGSize) { value = nextValue() }
@@ -119,16 +124,41 @@ struct IslandBody: View {
     var topPad: CGFloat { notch.hasNotch ? notch.height + 4 : 10 }
     var icoMood: String { !brain.working.isEmpty ? "desk" : (["tired", "exhausted"].contains(brain.mood) ? "yawn" : "happy") }
 
+    /// tamanho da "pílula" preta: segue o conteúdo com uma mola, como a Dynamic Island da Apple
+    @State private var size: CGSize = .zero
+    static let grow = Animation.spring(response: 0.5, dampingFraction: 0.74)    // abre com um leve quique
+    static let shrink = Animation.spring(response: 0.38, dampingFraction: 0.9)  // fecha mais seco
+
     var body: some View {
-        content
-            .padding(.horizontal, 8)   // espaço das curvinhas do topo
-            .background(islandBackground)
-            .animation(.spring(response: 0.38, dampingFraction: 0.8), value: brain.mode)
+        ZStack(alignment: .top) {
+            islandBackground
+                .frame(width: size.width, height: size.height)
+            content
+                .padding(.horizontal, 8)   // espaço das curvinhas do topo
+                .fixedSize()
+                .background(GeometryReader { g in Color.clear.preference(key: IslandContentSizeKey.self, value: g.size) })
+        }
+        // o conteúdo é revelado pela forma enquanto ela cresce (e escondido enquanto encolhe)
+        .frame(width: size.width, height: size.height, alignment: .top)
+        .clipShape(NotchShape(radius: radius))
+        .onPreferenceChange(IslandContentSizeKey.self) { new in
+            guard abs(new.width - size.width) > 0.5 || abs(new.height - size.height) > 0.5 else { return }
+            if size == .zero { size = new; return }
+            let growing = new.width * new.height > size.width * size.height
+            withAnimation(growing ? Self.grow : Self.shrink) { size = new }
+        }
+        .animation(Self.grow, value: brain.mode)
     }
+
+    static let reveal = AnyTransition.asymmetric(
+        insertion: .opacity.combined(with: .scale(scale: 0.86, anchor: .top)).animation(.spring(response: 0.42, dampingFraction: 0.8).delay(0.08)),
+        removal: .opacity.combined(with: .scale(scale: 0.9, anchor: .top)).animation(.easeIn(duration: 0.12)))
+
+    var radius: CGFloat { brain.mode == .compact ? (notch.hasNotch ? 12 : 16) : 26 }
 
     /// estilo "clássico" (preto, some no notch) ou "vidro" (translúcido)
     @ViewBuilder var islandBackground: some View {
-        let shape = NotchShape(radius: brain.mode == .compact ? (notch.hasNotch ? 12 : 16) : 26)
+        let shape = NotchShape(radius: radius)
         if brain.cfg.string("ilha_estilo", "classico") == "vidro" && brain.mode != .compact {
             ZStack {
                 shape.fill(.ultraThinMaterial)
@@ -141,9 +171,11 @@ struct IslandBody: View {
 
     @ViewBuilder var content: some View {
         switch brain.mode {
-        case .compact: compact.transition(.opacity)
-        case .expanded: expanded.transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top)))
-        case .notif: notif.transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top)))
+        // o conteúdo novo aparece um pouco depois da forma começar a crescer, saindo do notch
+        case .compact: compact.transition(.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.2).delay(0.12)),
+                                                      removal: .opacity.animation(.easeIn(duration: 0.08))))
+        case .expanded: expanded.transition(Self.reveal)
+        case .notif: notif.transition(Self.reveal)
         }
     }
 
