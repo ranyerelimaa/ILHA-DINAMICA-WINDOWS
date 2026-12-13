@@ -29,6 +29,8 @@ final class IslandController {
     private let host: IslandHostingView<IslandRoot>
     private var timer: Timer?
     static let maxW: CGFloat = 800
+    /// altura do painel transparente (a ilha aberta nunca passa disso; se tiver muitos widgets, rola)
+    static func panelHeight(_ screenH: CGFloat) -> CGFloat { min(screenH * 0.85, 900) }
 
     init(brain: Brain, menu: NSMenu, onDoubleClick: @escaping () -> Void) {
         self.brain = brain
@@ -61,7 +63,7 @@ final class IslandController {
 
     func place() {
         guard let s = NotchGeometry.screen() else { return }
-        let h = min(s.frame.height * 0.75, 720)
+        let h = IslandController.panelHeight(s.frame.height)
         panel.setFrame(NSRect(x: s.frame.midX - IslandController.maxW / 2, y: s.frame.maxY - h, width: IslandController.maxW, height: h), display: true)
     }
 
@@ -73,7 +75,8 @@ final class IslandController {
         let m = NSEvent.mouseLocation
         let f = panel.frame
         let sz = geo.size
-        let rect = NSRect(x: f.midX - sz.width / 2 + brain.shake, y: f.maxY - sz.height, width: sz.width, height: sz.height)
+        let w = min(sz.width, f.width), h = min(sz.height, f.height)
+        let rect = NSRect(x: f.midX - w / 2 + brain.shake, y: f.maxY - h, width: w, height: h)
         let over = rect.contains(m)
         if panel.ignoresMouseEvents == over { panel.ignoresMouseEvents = !over }
         brain.setPointerOver(over)

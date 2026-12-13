@@ -54,6 +54,19 @@ struct Ring: View {
     }
 }
 
+/// redesenha só o que está dentro (as animações), não a ilha inteira
+struct Ticking<Content: View>: View {
+    @ObservedObject var ticker: Ticker
+    let content: (Int) -> Content
+    init(ticker: Ticker, @ViewBuilder _ content: @escaping (Int) -> Content) { self.ticker = ticker; self.content = content }
+    var body: some View { content(ticker.t) }
+}
+
+/// liga um modificador só quando a condição vale
+extension View {
+    @ViewBuilder func `if`<V: View>(_ cond: Bool, _ f: (Self) -> V) -> some View { if cond { f(self) } else { self } }
+}
+
 struct IslandSizeKey: PreferenceKey {
     static var defaultValue: CGSize = .zero
     static func reduce(value: inout CGSize, nextValue: () -> CGSize) { value = nextValue() }
@@ -74,8 +87,10 @@ struct IslandRoot: View {
                 .onPreferenceChange(IslandSizeKey.self) { geo.size = $0 }
                 .offset(x: brain.shake)
                 .contentShape(Rectangle())
+                // clique na ilha só fechada ou com aviso: aberta, os cliques vão para os botões dos widgets
                 .gesture(TapGesture(count: 2).onEnded { onDoubleClick() }
-                    .exclusively(before: TapGesture().onEnded { brain.clickIsland(option: NSEvent.modifierFlags.contains(.option)) }))
+                    .exclusively(before: TapGesture().onEnded { brain.clickIsland(option: NSEvent.modifierFlags.contains(.option)) }),
+                         including: brain.mode == .expanded ? .subviews : .all)
                 .onDrop(of: [UTType.fileURL], isTargeted: nil) { providers in
                     let fileProviders = providers.filter { $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) }
                     guard !fileProviders.isEmpty else { return false }
@@ -189,7 +204,7 @@ struct IslandBody: View {
     @ViewBuilder func leftWing(_ size: CGFloat) -> some View {
         let small = Font.system(size: 12, weight: .semibold).monospacedDigit()
         switch leftChoice {
-        case "personagem": PixelMascot(mood: icoMood, frame: brain.tick / 3, skin: brain.skin, size: size)
+        case "personagem": Ticking(ticker: brain.ticker) { t in PixelMascot(mood: icoMood, frame: t / 3, skin: brain.skin, size: size) }
         case "relogio":
             Text(Self.hhmm.string(from: Date())).font(small).foregroundColor(Theme.text)
         case "bateria":
@@ -219,11 +234,17 @@ struct IslandBody: View {
     // ---------- aberta (passar a seta) ----------
     var expandedWidth: CGFloat { max(CGFloat(min(760, max(400, brain.cfg.int("ilha_largura")))), notch.width + 160) }
 
+    /// altura máxima da área de widgets (o resto da tela fica livre)
+    var maxAreaHeight: CGFloat {
+        let screenH = notch.screenFrame.height > 0 ? notch.screenFrame.height : 800
+        return max(200, IslandController.panelHeight(screenH) - topPad - 90 - (brain.editing ? 50 : 0))
+    }
+
     var expanded: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .center, spacing: 12) {
                 if brain.cfg.showCharacter {
-                    PixelMascot(mood: icoMood, frame: brain.tick / 3, skin: brain.skin, size: 38)
+                    Ticking(ticker: brain.ticker) { t in PixelMascot(mood: icoMood, frame: t / 3, skin: brain.skin, size: 38) }
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Claudinho").font(.system(size: 14, weight: .semibold)).foregroundColor(Theme.text)
                         let st = brain.statusText()
@@ -245,7 +266,13 @@ struct IslandBody: View {
                     Text(brain.five.map { "\($0)%" } ?? "--").font(.system(size: 12, weight: .semibold)).foregroundColor(Theme.text)
                 }
             }
-            WidgetArea(brain: brain, width: expandedWidth - 32)
+            if brain.editing { EditBar(brain: brain) }
+            // muitos widgets: rola em vez de passar do fim da tela
+            ViewThatFits(in: .vertical) {
+                WidgetArea(brain: brain, width: expandedWidth - 32)
+                ScrollView(.vertical, showsIndicators: true) { WidgetArea(brain: brain, width: expandedWidth - 32) }
+            }
+            .frame(maxHeight: maxAreaHeight)
         }
         .padding(.top, topPad).padding(.horizontal, 16).padding(.bottom, 16)
         .frame(width: expandedWidth, alignment: .leading)
@@ -257,7 +284,7 @@ struct IslandBody: View {
         let hf = Self.hhmm
         return HStack(alignment: .top, spacing: 12) {
             if fl.claudinho && brain.cfg.showCharacter {
-                PixelMascot(mood: fl.mood, frame: brain.tick / 2, skin: brain.skin, size: 38)
+                Ticking(ticker: brain.ticker) { t in PixelMascot(mood: fl.mood, frame: t / 2, skin: brain.skin, size: 38) }
             } else if fl.claudinho {
                 Image(systemName: fl.kind == "ok" ? "checkmark" : (fl.kind == "alert" ? "exclamationmark.triangle.fill" : (fl.kind == "warn" ? "bell.fill" : "sparkles")))
                     .font(.system(size: 16, weight: .semibold)).foregroundColor(.white)
@@ -272,8 +299,10 @@ struct IslandBody: View {
                     Spacer()
                     Text(hf.string(from: fl.at)).font(.system(size: 11)).foregroundColor(Theme.muted)
                     if fl.kind != "info" {
-                        Circle().fill(Theme.kind(fl.kind)).frame(width: 8, height: 8)
-                            .opacity(0.55 + 0.45 * abs(sin(Double(brain.tick) / 3)))
+                        Ticking(ticker: brain.ticker) { t in
+                            Circle().fill(Theme.kind(fl.kind)).frame(width: 8, height: 8)
+                                .opacity(0.55 + 0.45 * abs(sin(Double(t) / 3)))
+                        }
                     }
                     Button { brain.dismissFlash() } label: {
                         Image(systemName: "xmark.circle.fill").font(.system(size: 14)).foregroundColor(Theme.muted)
@@ -535,7 +564,7 @@ struct WidgetArea: View {
         .background(grid ? RoundedRectangle(cornerRadius: 14).fill(Color.white.opacity(0.06)) : nil)
         .overlay(alignment: .topTrailing) { if brain.editing { editControls(id) } }
         .overlay(brain.editing ? RoundedRectangle(cornerRadius: 14).stroke(Theme.acc.opacity(0.6), style: StrokeStyle(lineWidth: 1, dash: [4, 3])) : nil)
-        .onDrag { NSItemProvider(object: id as NSString) }
+        .if(brain.editing) { $0.onDrag { NSItemProvider(object: id as NSString) } }
         .onDrop(of: [UTType.plainText], isTargeted: nil) { providers in
             guard brain.editing, let p = providers.first else { return false }
             _ = p.loadObject(ofClass: NSString.self) { obj, _ in
@@ -555,40 +584,48 @@ struct WidgetArea: View {
         .padding(3).background(Capsule().fill(Color.black.opacity(0.6))).padding(4)
     }
 
+    var body: some View {
+        VStack(alignment: .leading, spacing: grid ? 8 : 12) {
+            ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                HStack(alignment: .top, spacing: 8) { ForEach(row, id: \.self) { cell($0) } }
+            }
+        }
+        .frame(width: width, alignment: .leading)
+    }
+}
+
+/// barra do modo de edição (fica no topo, sempre visível)
+struct EditBar: View {
+    @ObservedObject var brain: Brain
+
     var available: [(String, String, String)] {
         HoverWidget.allCases.filter { !brain.cfg.widgetIds.contains($0.rawValue) }.map { ($0.rawValue, $0.shortTitle, $0.icon) }
             + brain.cfg.customWidgets.filter { !brain.cfg.widgetIds.contains($0.id) }.map { ($0.id, $0.nome, "puzzlepiece.extension") }
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: grid ? 8 : 12) {
-            ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-                HStack(alignment: .top, spacing: 8) { ForEach(row, id: \.self) { cell($0) } }
-            }
-            if brain.editing {
-                HStack(spacing: 10) {
-                    Menu {
-                        ForEach(available, id: \.0) { a in
-                            Button { brain.addWidget(a.0) } label: { Label(a.1, systemImage: a.2) }
-                        }
-                        if available.isEmpty { Text("Todos os widgets já estão na ilha") }
-                    } label: {
-                        Label("Adicionar widget", systemImage: "plus.circle.fill")
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 10) {
+                Menu {
+                    ForEach(available, id: \.0) { a in
+                        Button { brain.addWidget(a.0) } label: { Label(a.1, systemImage: a.2) }
                     }
-                    .menuStyle(.borderlessButton).fixedSize()
-                    Button("Mais opções...") { NotificationCenter.default.post(name: .claudinhoOpenSettings, object: nil) }
-                        .buttonStyle(.plain).foregroundColor(Theme.info)
-                    Spacer()
-                    Button { brain.stopEditing() } label: {
-                        Text("Concluído").font(.system(size: 12, weight: .semibold)).foregroundColor(.black)
-                            .padding(.horizontal, 12).padding(.vertical, 5).background(Capsule().fill(Theme.text))
-                    }.buttonStyle(.plain)
+                    if available.isEmpty { Text("Todos os widgets já estão na ilha") }
+                } label: {
+                    Label("Adicionar widget", systemImage: "plus.circle.fill")
                 }
-                .font(.system(size: 12, weight: .semibold))
-                Text("Arraste um widget sobre outro para trocar de lugar.").font(.system(size: 10.5)).foregroundColor(Theme.muted)
+                .menuStyle(.borderlessButton).fixedSize()
+                Button("Mais opções...") { NotificationCenter.default.post(name: .claudinhoOpenSettings, object: nil) }
+                    .buttonStyle(.plain).foregroundColor(Theme.info)
+                Spacer()
+                Button { brain.stopEditing() } label: {
+                    Text("Concluído").font(.system(size: 12, weight: .semibold)).foregroundColor(.black)
+                        .padding(.horizontal, 12).padding(.vertical, 5).background(Capsule().fill(Theme.text))
+                }.buttonStyle(.plain)
             }
+            .font(.system(size: 12, weight: .semibold))
+            Text("Use ‹ › para mudar de lugar (ou arraste um widget sobre outro) e − para tirar.").font(.system(size: 10.5)).foregroundColor(Theme.muted)
         }
-        .frame(width: width, alignment: .leading)
     }
 }
 

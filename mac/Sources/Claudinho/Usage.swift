@@ -17,6 +17,8 @@ final class UsageService {
     private var renewing = false
     private var lastRenew = Date.distantPast
     private var fetching = false
+    private var lastFetch = Date.distantPast
+    private var blockedUntil = Date.distantPast   // depois de um 429, espera um pouco
     var onUpdate: ((UsageInfo?, String?) -> Void)?
 
     private static let url = URL(string: "https://api.anthropic.com/api/oauth/usage")!
@@ -32,10 +34,13 @@ final class UsageService {
 
     /// Lê o login (Chaves primeiro; depois ~/.claude/.credentials.json)
     private static func readCreds() -> [String: Any]? {
-        let r = Shell.run("/usr/bin/security", ["find-generic-password", "-s", "Claude Code-credentials", "-w"], timeout: 20)
-        if r.0 == 0, let d = r.1.trimmingCharacters(in: .whitespacesAndNewlines).data(using: .utf8),
-           let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any], let o = j["claudeAiOauth"] as? [String: Any] {
-            return o
+        // primeiro o item da sua conta do Mac (o que o Claude Code usa); depois qualquer um com esse nome
+        for extra in [["-a", NSUserName()], []] {
+            let r = Shell.run("/usr/bin/security", ["find-generic-password", "-s", "Claude Code-credentials"] + extra + ["-w"], timeout: 20)
+            if r.0 == 0, let d = r.1.trimmingCharacters(in: .whitespacesAndNewlines).data(using: .utf8),
+               let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any], let o = j["claudeAiOauth"] as? [String: Any] {
+                return o
+            }
         }
         if let j = readJSON(Paths.claudeCredsFile) as? [String: Any], let o = j["claudeAiOauth"] as? [String: Any] { return o }
         return nil
@@ -54,9 +59,13 @@ final class UsageService {
         return UsageInfo(five: pct(f), week: pct(w), fiveReset: parseDate(f?["resets_at"]), weekReset: parseDate(w?["resets_at"]), savedAt: Date())
     }
 
-    func refresh() {
+    /// soon: o Claude acabou de responder; espera uns segundos para o servidor contar o uso novo
+    func refresh(soon: Bool = false, force: Bool = false) {
+        if soon { DispatchQueue.main.asyncAfter(deadline: .now() + 8) { self.refresh(force: true) }; return }
         if fetching { return }
-        fetching = true
+        if Date() < blockedUntil { return }
+        if !force && Date().timeIntervalSince(lastFetch) < 30 { return }
+        fetching = true; lastFetch = Date()
         DispatchQueue.global(qos: .utility).async {
             let creds = UsageService.readCreds()
             DispatchQueue.main.async { self.fetch(creds) }
@@ -67,10 +76,9 @@ final class UsageService {
         guard let c = creds, let token = c["accessToken"] as? String else {
             fetching = false; fail("NOLOGIN"); return
         }
+        // login vencido: pede para o Claude Code renovar, mas tenta assim mesmo (ele pode já ter renovado)
         let now = Date().timeIntervalSince1970 * 1000
-        if let exp = (c["expiresAt"] as? NSNumber)?.doubleValue, exp < now + 60_000 {
-            fetching = false; renew(); fail("Renovando o login..."); return
-        }
+        if let exp = (c["expiresAt"] as? NSNumber)?.doubleValue, exp < now + 60_000 { renew() }
         var req = URLRequest(url: UsageService.url, timeoutInterval: 20)
         req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         req.setValue("oauth-2025-04-20", forHTTPHeaderField: "anthropic-beta")
@@ -79,12 +87,15 @@ final class UsageService {
                 self.fetching = false
                 let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
                 if code == 401 { self.renew(); self.fail("Renovando o login..."); return }
-                if code == 429 { self.fail("Muitas consultas, já já tento de novo"); return }
+                if code == 429 { self.blockedUntil = Date().addingTimeInterval(180); self.fail("Muitas consultas, já já tento de novo"); return }
                 guard err == nil, code == 200, let data = data, let j = try? JSONSerialization.jsonObject(with: data),
                       let u = UsageService.parse(j) else {
                     self.fail(err?.localizedDescription ?? "HTTP \(code)"); return
                 }
                 writeJSON(["savedAt": Date().timeIntervalSince1970, "usage": j], to: Paths.cache)
+                if u.five != self.current?.five || u.week != self.current?.week {
+                    Log.write("Uso atualizado: 5h \(u.five.map(String.init) ?? "-")%, semana \(u.week.map(String.init) ?? "-")%")
+                }
                 self.current = u; self.error = nil
                 self.onUpdate?(u, nil)
             }
@@ -99,12 +110,12 @@ final class UsageService {
 
     /// Renova o login pedindo ao próprio Claude Code (mensagem mínima no Haiku), sem travar a tela.
     private func renew() {
-        if renewing || Date().timeIntervalSince(lastRenew) < 30 * 60 { return }
+        if renewing || Date().timeIntervalSince(lastRenew) < 5 * 60 { return }
         renewing = true; lastRenew = Date()
         Log.write("Renovando login pelo Claude Code...")
         Shell.claude(["-p", "ok", "--model", "haiku"], input: "", timeout: 120) { _, _ in
             self.renewing = false
-            self.refresh()
+            self.refresh(force: true)
         }
     }
 }

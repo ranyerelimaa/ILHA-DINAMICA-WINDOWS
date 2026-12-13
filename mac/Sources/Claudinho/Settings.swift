@@ -311,7 +311,7 @@ struct WidgetsPane: View {
                     .frame(minHeight: CGFloat(min(on.count, 7)) * 30 + 10)
                 }
                 HStack {
-                    Button("Editar direto na ilha") { m.brain.startEditing() }
+                    Button("Editar direto na ilha") { NSApp.keyWindow?.close(); m.brain.startEditing() }
                     Spacer()
                     Button("Restaurar padrão") { m.restoreDefaults() }
                 }
@@ -434,6 +434,7 @@ final class SettingsController {
     init(brain: Brain) { self.brain = brain }
 
     func show(_ pane: SettingsPane = .geral) {
+        brain.collapse()
         if window == nil {
             let m = SettingsModel(brain: brain)
             model = m

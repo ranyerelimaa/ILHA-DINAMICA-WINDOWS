@@ -25,7 +25,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         brain.inputOpener = { [weak self] p in self?.openInput(p) }
         hotkey = Hotkey { [weak self] in self?.openInput() }
         NotificationCenter.default.addObserver(forName: .claudinhoAppearanceChanged, object: nil, queue: .main) { [weak self] _ in self?.appearanceChanged() }
-        NotificationCenter.default.addObserver(forName: .claudinhoOpenSettings, object: nil, queue: .main) { [weak self] _ in self?.settings.show(.widgets) }
+        NotificationCenter.default.addObserver(forName: .claudinhoOpenSettings, object: nil, queue: .main) { [weak self] _ in
+            self?.brain.collapse()   // a ilha aberta não pode ficar por cima da janela de Ajustes
+            self?.settings.show(.widgets)
+        }
         updateStatusItem()
         brain.start()
         repeatEvery( 60) { [weak self] in self?.updateStatusItem() }
@@ -141,7 +144,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         // ---- ilha: personagem e widgets ----
         item("Ajustes do Claudinho...", menu, key: ",") { [weak self] in self?.settings.show() }
-        item("Editar widgets na ilha", menu) { b.startEditing() }
+        if b.editing { item("Terminar a edição dos widgets", menu) { b.stopEditing() } }
+        else { item("Editar widgets na ilha", menu) { b.startEditing() } }
         item("Galeria de widgets...", menu) { [weak self] in self?.settings.show(.widgets) }
         item("Mostrar o Claudinho", menu, checked: cfg.showCharacter) { [weak self] in
             cfg.toggle("mostrar_personagem"); b.objectWillChange.send(); self?.updateStatusItem()
@@ -197,7 +201,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         item("Abrir pasta de dados", conf) { NSWorkspace.shared.open(Paths.dataDir) }
         menu.addItem(.separator())
-        item("Atualizar uso agora", menu) { b.usageSvc.refresh() }
+        item("Atualizar uso agora", menu) { b.usageSvc.refresh(force: true) }
         item("Abrir página de uso", menu) { b.runAction("usage") }
         item("Sair", menu, key: "q") { NSApp.terminate(nil) }
     }

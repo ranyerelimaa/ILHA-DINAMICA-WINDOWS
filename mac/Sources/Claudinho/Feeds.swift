@@ -133,10 +133,12 @@ final class SystemAgenda {
             ensureAccess(.event) { ok in
                 self.calendarDenied = !ok
                 guard ok else { return }
+                // a busca no Calendário pode demorar: roda fora da thread da tela
+                DispatchQueue.global(qos: .utility).async {
                 let now = Date(), end = Calendar.current.date(byAdding: .day, value: 2, to: Calendar.current.startOfDay(for: now))!
                 let pred = self.store.predicateForEvents(withStart: now.addingTimeInterval(-30 * 60), end: end, calendars: nil)
                 let f = DateFormatter(); f.locale = ptBR
-                self.events = self.store.events(matching: pred)
+                let evs: [AgendaItem] = self.store.events(matching: pred)
                     .filter { $0.endDate > now }
                     .sorted { $0.startDate < $1.startDate }
                     .prefix(4)
@@ -146,6 +148,8 @@ final class SystemAgenda {
                         let t = e.startDate <= now && !e.isAllDay ? "agora" : f.string(from: e.startDate)
                         return AgendaItem(time: t, title: e.title ?? "(sem título)", color: e.calendar.color ?? .systemBlue)
                     }
+                DispatchQueue.main.async { self.events = evs }
+                }
             }
         }
         if wantRem {
@@ -171,7 +175,7 @@ final class SystemAgenda {
 
 // ================= Música tocando (app Música ou Spotify, via AppleScript) =================
 
-struct NowPlaying { let app: String; let title: String; let artist: String; let playing: Bool }
+struct NowPlaying: Equatable { let app: String; let title: String; let artist: String; let playing: Bool }
 
 enum Music {
     /// Só pergunta para apps que já estão abertos (não abre nenhum app sozinho).
