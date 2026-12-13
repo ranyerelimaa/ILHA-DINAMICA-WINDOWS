@@ -121,6 +121,16 @@ jobs:
         if: contains(github.event.head_commit.message, '[fotos]')
         run: ./ci-foto.sh sem-personagem-fechada "CLAUDINHO_DEMO=compact CLAUDINHO_SEM_PERSONAGEM=1"
 
+      - name: Foto do ícone da barra (sem o personagem)
+        working-directory: mac
+        continue-on-error: true
+        if: contains(github.event.head_commit.message, '[fotos-ajustes]')
+        run: |
+          dist/Claudinho.app/Contents/MacOS/Claudinho --icone-barra foto-icone.png
+          sips -s format jpeg -s formatOptions 70 foto-icone.png --out foto-icone.jpg >/dev/null
+          base64 -i foto-icone.jpg | tr -d '\n' > b64.txt; split -b 4000 b64.txt part-
+          n=0; for p in part-*; do n=$((n+1)); [ $n -le 10 ] && echo "::notice title=foto-icone-$n::$(cat "$p")"; done; rm -f part-* b64.txt
+
       - name: Foto da ilha (editando widgets)
         working-directory: mac
         continue-on-error: true

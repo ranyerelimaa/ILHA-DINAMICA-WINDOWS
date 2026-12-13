@@ -14,6 +14,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationDidFinishLaunching(_ n: Notification) {
         Log.write("Iniciado (versão \(Diag.buildStamp))")
+        // a hora no notch saiu do padrão (pedido do usuário): quem tinha "relogio" passa para "nada" uma vez
+        if !UserDefaults.standard.bool(forKey: "semHoraNoNotch") {
+            UserDefaults.standard.set(true, forKey: "semHoraNoNotch")
+            if brain.cfg.string("ilha_compacta_esquerda", "personagem") == "relogio" { brain.cfg.set("ilha_compacta_esquerda", "nada") }
+        }
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         statusItem.button?.imagePosition = .imageLeading
         menu.delegate = self
@@ -41,7 +46,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 brain.cfg.setWidgetIds(HoverWidget.allCases.map { $0.rawValue } + brain.cfg.customWidgets.map { $0.id })
             }
             if ProcessInfo.processInfo.environment["CLAUDINHO_SEM_PERSONAGEM"] != nil {
-                brain.cfg.set("mostrar_personagem", false); brain.cfg.set("ilha_compacta_esquerda", "relogio")
+                brain.cfg.set("mostrar_personagem", false); brain.cfg.set("ilha_compacta_esquerda", "nada")
             }
             if let e = ProcessInfo.processInfo.environment["CLAUDINHO_ESTILO"] {
                 brain.cfg.set("ilha_estilo", e); brain.cfg.set("ilha_layout", "lista")
@@ -87,10 +92,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             img.size = NSSize(width: 18, height: 18)
             b.image = img
         } else {
-            // sem o personagem: um ícone discreto do sistema (fica certo no modo claro e escuro)
-            let img = NSImage(systemSymbolName: "capsule.portrait.fill", accessibilityDescription: "Claudinho")
-            img?.isTemplate = true
-            b.image = img
+            // sem o personagem: uma estrelinha cor de terracota dentro de um anel que enche com o uso de 5h
+            b.image = Self.sparkIcon(five: brain.five)
         }
         let t = brain.five.map { " \($0)%" } ?? " ?"
         var attrs: [NSAttributedString.Key: Any] = [.font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .semibold)]
@@ -218,6 +221,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         brain.cfg.set("skin", s); brain.updateSkin(); updateStatusItem()
         let msg = s == "nenhuma" ? "Voltei ao normal!" : (s == "auto" ? "Agora eu troco de roupa sozinho nas datas comemorativas!" : (Calendar2.skinPhrases[s]?.randomElement() ?? "Gostou?"))
         brain.say(msg, mood: "love", secs: 4)
+    }
+
+    /// ícone da barra sem o personagem: estrela de 8 pontas + anel do limite de 5h (desenhado, fica nítido em qualquer tela)
+    static func sparkIcon(five: Int?) -> NSImage {
+        let img = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { r in
+            let c = NSPoint(x: r.midX, y: r.midY)
+            let pct = CGFloat(min(100, max(0, five ?? 0))) / 100
+            let accent: NSColor = (five ?? 0) >= 90 ? .systemRed : ((five ?? 0) >= 70 ? .systemOrange
+                                  : NSColor(srgbRed: 0.85, green: 0.47, blue: 0.34, alpha: 1))
+            // anel: trilho clarinho + arco do uso
+            let track = NSBezierPath(); track.appendArc(withCenter: c, radius: 7.6, startAngle: 0, endAngle: 360)
+            track.lineWidth = 1.5; NSColor.labelColor.withAlphaComponent(0.28).setStroke(); track.stroke()
+            if pct > 0 {
+                let arc = NSBezierPath()
+                arc.appendArc(withCenter: c, radius: 7.6, startAngle: 90, endAngle: 90 - 360 * pct, clockwise: true)
+                arc.lineWidth = 1.7; arc.lineCapStyle = .round; accent.setStroke(); arc.stroke()
+            }
+            // estrela: 8 raios arredondados, alternando longos e curtos
+            for i in 0..<8 {
+                let a = CGFloat(i) * .pi / 4 + .pi / 2
+                let len: CGFloat = i % 2 == 0 ? 4.6 : 3.2
+                let ray = NSBezierPath()
+                ray.move(to: NSPoint(x: c.x + cos(a) * 0.8, y: c.y + sin(a) * 0.8))
+                ray.line(to: NSPoint(x: c.x + cos(a) * len, y: c.y + sin(a) * len))
+                ray.lineWidth = i % 2 == 0 ? 1.7 : 1.4; ray.lineCapStyle = .round
+                accent.setStroke(); ray.stroke()
+            }
+            return true
+        }
+        img.isTemplate = false
+        img.accessibilityDescription = "Claudinho"
+        return img
     }
 
     static func openConfig() {

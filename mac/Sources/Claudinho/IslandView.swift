@@ -197,7 +197,7 @@ struct IslandBody: View {
     /// o que fica à esquerda na ilha compacta: o Claudinho ou, sem ele, um mini widget
     var leftChoice: String {
         let c = brain.cfg.string("ilha_compacta_esquerda", "personagem")
-        if c == "personagem" { return brain.cfg.showCharacter ? "personagem" : "relogio" }
+        if c == "personagem" { return brain.cfg.showCharacter ? "personagem" : "nada" }
         return c
     }
 
@@ -458,6 +458,37 @@ struct WidgetView: View {
             }
         case .bandeja:
             TrayView(brain: brain)
+        case .atalhos:
+            VStack(alignment: .leading, spacing: 6) {
+                header("Atalhos")
+                if brain.shownShortcuts.isEmpty {
+                    Text("Nenhum atalho no app Atalhos ainda").font(.system(size: 11.5)).foregroundColor(Theme.muted)
+                } else {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 120), spacing: 6)], alignment: .leading, spacing: 6) {
+                        ForEach(brain.shownShortcuts, id: \.self) { name in
+                            Button { brain.runShortcut(name) } label: {
+                                HStack(spacing: 5) {
+                                    Image(systemName: brain.runningShortcut == name ? "hourglass" : "play.fill").font(.system(size: 9))
+                                    Text(name).font(.system(size: 11)).lineLimit(1).truncationMode(.tail)
+                                }
+                                .foregroundColor(Theme.text)
+                                .padding(.horizontal, 9).padding(.vertical, 5)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(RoundedRectangle(cornerRadius: 8).fill(Theme.chip))
+                            }.buttonStyle(.plain).help("Rodar o atalho \"\(name)\"")
+                        }
+                    }
+                }
+            }
+        case .notas:
+            VStack(alignment: .leading, spacing: 5) {
+                header("Notas")
+                if let e = brain.notesError { Text(e).font(.system(size: 11)).foregroundColor(Theme.muted) }
+                else if brain.notes.isEmpty { Text("Carregando notas...").font(.system(size: 11.5)).foregroundColor(Theme.muted) }
+                ForEach(Array(brain.notes.enumerated()), id: \.offset) { _, n in line(Theme.warn, "", n) }
+            }
+            .contentShape(Rectangle())
+            .onTapGesture { NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Notes.app")) }
         case .naoLidas:
             if !brain.unread.isEmpty {
                 VStack(alignment: .leading, spacing: 5) {

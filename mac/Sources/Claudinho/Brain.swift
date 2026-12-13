@@ -60,6 +60,11 @@ final class Brain: ObservableObject {
     @Published var customOutputs: [String: String] = [:]
     @Published var editing = false
     @Published var tray: [URL] = []
+    @Published var shortcuts: [String] = []
+    @Published var notes: [String] = []
+    @Published var notesError: String?
+    @Published var runningShortcut: String?
+    private var lastMacApps = Date.distantPast
     private var overSince: Date?
     private var clickOpened = false
     private var customNext: [String: Date] = [:]
@@ -187,6 +192,7 @@ final class Brain: ObservableObject {
     /// depois de mudar os widgets: refaz tudo
     func widgetsChanged() {
         customNext = [:]; customOutputs = [:]
+        refreshMacApps(force: true)
         refreshAgenda(); objectWillChange.send()
     }
 
@@ -214,6 +220,7 @@ final class Brain: ObservableObject {
                 if Date().timeIntervalSince(lastHoverLog) > 3 { lastHoverLog = Date(); hoverOpens += 1; Log.write("Ilha aberta pela seta (\(hoverOpens)ª vez)") }
                 hover = true; hoverPhrase = Phrases.hover(name: myName(), weather: feeds.weather, mood: mood, skin: skin, working: !working.isEmpty); refreshAgenda()
                 if Date().timeIntervalSince(lastHoverUsage) > 45 { lastHoverUsage = Date(); usageSvc.refresh() }
+                refreshMacApps()
             }
         } else if hover && !over {
             hover = false; hoverUntil = Date().addingTimeInterval(Double(cfg.int("ilha_tempo_fechar_ms")) / 1000)
@@ -324,6 +331,38 @@ final class Brain: ObservableObject {
         l.remove(at: from)
         let to = l.firstIndex(of: target) ?? l.count
         l.insert(id, at: to); cfg.setWidgetIds(l); widgetsChanged()
+    }
+
+    // ================= Atalhos e Notas (widgets equivalentes aos do Mac) =================
+    func refreshMacApps(force: Bool = false) {
+        let w = cfg.widgets
+        guard w.contains(.atalhos) || w.contains(.notas) else { return }
+        if !force && Date().timeIntervalSince(lastMacApps) < 120 { return }
+        lastMacApps = Date()
+        let wantS = w.contains(.atalhos), wantN = w.contains(.notas)
+        DispatchQueue.global(qos: .utility).async {
+            let sc = wantS ? MacApps.shortcuts() : []
+            let nt: (notes: [String], error: String?) = wantN ? MacApps.recentNotes() : (notes: [], error: nil)
+            DispatchQueue.main.async {
+                if sc != self.shortcuts { self.shortcuts = sc }
+                if nt.notes != self.notes { self.notes = nt.notes }
+                self.notesError = nt.error
+            }
+        }
+    }
+
+    /// atalhos que aparecem no widget: os escolhidos em "atalhos_widget" ou os 6 primeiros
+    var shownShortcuts: [String] {
+        let chosen = cfg.stringList("atalhos_widget")
+        return chosen.isEmpty ? Array(shortcuts.prefix(6)) : chosen
+    }
+
+    func runShortcut(_ name: String) {
+        runningShortcut = name
+        MacApps.runShortcut(name) { ok in
+            self.runningShortcut = nil
+            if !ok { self.say("Não consegui rodar o atalho \"\(name)\".", mood: "surprise", secs: 5) }
+        }
     }
 
     // ================= Bandeja de arquivos =================

@@ -93,6 +93,7 @@ final class SettingsModel: ObservableObject {
     func move(_ from: IndexSet, _ to: Int) {
         var l = onIds; l.move(fromOffsets: from, toOffset: to); cfg.setWidgetIds(l); changed()
     }
+    func moveStep(_ id: String, _ d: Int) { brain.moveWidget(id, d); changed() }
     func restoreDefaults() { cfg.setWidgetIds(HoverWidget.defaults.map { $0.rawValue }); changed() }
 
     func addCustom() {
@@ -285,64 +286,108 @@ struct BehaviorPane: View {
 
 struct WidgetsPane: View {
     @ObservedObject var m: SettingsModel
-    private let cols = [GridItem(.adaptive(minimum: 150), spacing: 10)]
+    @ObservedObject var brain: Brain
+    private let cols = [GridItem(.adaptive(minimum: 168, maximum: 260), spacing: 12, alignment: .top)]
 
+    init(m: SettingsModel) { self.m = m; self.brain = m.brain }
+
+    // sem Form: dentro de um Form a grade da galeria não ganhava altura e os cartões se sobrepunham
     var body: some View {
         let on = m.onIds
         let gallery = HoverWidget.allCases.map { $0.rawValue } + m.customs.map { $0.id }
-        Form {
-            Section {
-                if on.isEmpty {
-                    footnote("Nenhum widget. Adicione da galeria abaixo.")
-                } else {
-                    List {
-                        ForEach(on, id: \.self) { id in
-                            HStack(spacing: 10) {
-                                Image(systemName: "line.3.horizontal").foregroundColor(.secondary)
-                                Image(systemName: m.icon(id)).frame(width: 20)
-                                Text(m.title(id))
-                                Spacer()
-                                Button { m.remove(id) } label: { Image(systemName: "minus.circle.fill").foregroundColor(.red) }
-                                    .buttonStyle(.borderless).help("Tirar da ilha")
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                box("Na ilha", "Use as setas para mudar a ordem e − para tirar.") {
+                    if on.isEmpty {
+                        footnote("Nenhum widget. Adicione da galeria abaixo.")
+                    }
+                    ForEach(Array(on.enumerated()), id: \.element) { i, id in
+                        HStack(spacing: 10) {
+                            Image(systemName: m.icon(id)).frame(width: 22).foregroundColor(.accentColor)
+                            Text(m.title(id)).lineLimit(1)
+                            Spacer()
+                            Button { m.moveStep(id, -1) } label: { Image(systemName: "chevron.up") }.buttonStyle(.borderless).disabled(i == 0)
+                            Button { m.moveStep(id, 1) } label: { Image(systemName: "chevron.down") }.buttonStyle(.borderless).disabled(i == on.count - 1)
+                            Button { m.remove(id) } label: { Image(systemName: "minus.circle.fill").foregroundColor(.red) }
+                                .buttonStyle(.borderless).help("Tirar da ilha")
+                        }
+                        .padding(.vertical, 3)
+                        if i < on.count - 1 { Divider() }
+                    }
+                    HStack {
+                        Button("Editar direto na ilha") { NSApp.keyWindow?.close(); m.brain.startEditing() }
+                        Spacer()
+                        Button("Restaurar padrão") { m.restoreDefaults() }
+                    }.padding(.top, 4)
+                }
+
+                box("Galeria", "Clique em Adicionar para pôr o widget na ilha.") {
+                    LazyVGrid(columns: cols, alignment: .leading, spacing: 12) {
+                        ForEach(gallery, id: \.self) { id in
+                            GalleryCard(m: m, id: id, on: on.contains(id), custom: id.hasPrefix("custom:"))
+                        }
+                    }
+                }
+
+                if on.contains(HoverWidget.atalhos.rawValue) {
+                    box("Atalhos que aparecem na ilha", "Sem nenhum marcado, aparecem os 6 primeiros do app Atalhos.") {
+                        if brain.shortcuts.isEmpty {
+                            HStack {
+                                footnote("Nenhum atalho encontrado ainda.")
+                                Button("Procurar de novo") { brain.refreshMacApps(force: true) }
                             }
                         }
-                        .onMove { m.move($0, $1) }
-                    }
-                    .frame(minHeight: CGFloat(min(on.count, 7)) * 30 + 10)
-                }
-                HStack {
-                    Button("Editar direto na ilha") { NSApp.keyWindow?.close(); m.brain.startEditing() }
-                    Spacer()
-                    Button("Restaurar padrão") { m.restoreDefaults() }
-                }
-            } header: { Text("Na ilha (arraste para mudar a ordem)") }
-
-            Section {
-                LazyVGrid(columns: cols, spacing: 10) {
-                    ForEach(gallery, id: \.self) { id in
-                        GalleryCard(m: m, id: id, on: on.contains(id), custom: id.hasPrefix("custom:"))
+                        ForEach(brain.shortcuts, id: \.self) { name in
+                            Toggle(name, isOn: Binding(get: { m.cfg.stringList("atalhos_widget").contains(name) }, set: { v in
+                                var l = m.cfg.stringList("atalhos_widget").filter { $0 != name }
+                                if v { l.append(name) }
+                                m.cfg.set("atalhos_widget", l); m.changed()
+                            }))
+                        }
                     }
                 }
-                .padding(.vertical, 4)
-            } header: { Text("Galeria") }
 
-            Section {
-                TextField("Nome", text: $m.newName)
-                Picker("Tipo", selection: $m.newType) {
-                    ForEach(CustomWidget.tipos, id: \.0) { t in Text(t.1).tag(t.0) }
+                box("Widgets do próprio Mac", nil) {
+                    Text("A Apple não deixa um app mostrar dentro dele os widgets de outros apps (os da Central de Notificações e da mesa). Por isso a ilha tem os equivalentes que leem os mesmos dados: Calendário, Lembretes, Clima, Bateria, Relógio mundial, Música, Atalhos e Notas.")
+                        .font(.callout).fixedSize(horizontal: false, vertical: true)
+                    Text("Para os outros widgets da Apple (Fotos, Ações, Casa...), clique com o botão direito na mesa e escolha Editar widgets.")
+                        .font(.callout).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
-                TextField(m.valueLabel, text: $m.newValue, prompt: Text(m.placeholder))
-                if m.newType == "comando" {
-                    Stepper("Atualizar a cada \(m.newInterval) s", value: $m.newInterval, in: 5...3600, step: 5)
+
+                box("Criar um widget seu", "Comando: mostra as 3 primeiras linhas do que ele imprime (roda no zsh, só com a ilha aberta). Link e app viram um botão.") {
+                    Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 8) {
+                        GridRow { Text("Nome"); TextField("", text: $m.newName, prompt: Text("ex.: Docker")) }
+                        GridRow {
+                            Text("Tipo")
+                            Picker("", selection: $m.newType) {
+                                ForEach(CustomWidget.tipos, id: \.0) { t in Text(t.1).tag(t.0) }
+                            }.labelsHidden().fixedSize()
+                        }
+                        GridRow { Text(m.valueLabel); TextField("", text: $m.newValue, prompt: Text(m.placeholder)) }
+                        if m.newType == "comando" {
+                            GridRow { Text("Atualizar"); Stepper("a cada \(m.newInterval) s", value: $m.newInterval, in: 5...3600, step: 5) }
+                        }
+                    }
+                    HStack {
+                        if !m.error.isEmpty { Text(m.error).foregroundColor(.red).font(.caption) }
+                        Spacer()
+                        Button("Criar widget") { m.addCustom() }.buttonStyle(.borderedProminent)
+                    }
                 }
-                HStack {
-                    if !m.error.isEmpty { Text(m.error).foregroundColor(.red).font(.caption) }
-                    Spacer()
-                    Button("Criar widget") { m.addCustom() }
-                }
-            } header: { Text("Criar um widget seu") } footer: {
-                footnote("Comando: mostra as 3 primeiras linhas do que ele imprime (roda no zsh, só com a ilha aberta). Link e app viram um botão.")
             }
+            .padding(20)
+        }
+    }
+
+    @ViewBuilder func box<C: View>(_ title: String, _ note: String?, @ViewBuilder _ content: () -> C) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title).font(.headline)
+            if let n = note { footnote(n) }
+            VStack(alignment: .leading, spacing: 6) { content() }
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 10).fill(Color(nsColor: .controlBackgroundColor)))
+                .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.primary.opacity(0.08)))
         }
     }
 }
@@ -355,22 +400,25 @@ struct GalleryCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Image(systemName: m.icon(id)).font(.title2).foregroundColor(.accentColor)
+            HStack(alignment: .top) {
+                Image(systemName: m.icon(id)).font(.title2).foregroundColor(.accentColor).frame(height: 26)
                 Spacer()
                 if custom {
                     Button { m.deleteCustom(id) } label: { Image(systemName: "trash") }.buttonStyle(.borderless).help("Apagar este widget")
                 }
             }
-            Text(m.title(id)).font(.headline).lineLimit(1)
-            Text(m.desc(id)).font(.caption).foregroundColor(.secondary).lineLimit(2).frame(maxWidth: .infinity, minHeight: 28, alignment: .topLeading)
+            Text(m.title(id)).font(.headline).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+            Text(m.desc(id)).font(.caption).foregroundColor(.secondary).lineLimit(3)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
             if on {
                 Button { m.remove(id) } label: { Label("Na ilha", systemImage: "checkmark") }.controlSize(.small).help("Clique para tirar")
             } else {
                 Button { m.add(id) } label: { Label("Adicionar", systemImage: "plus") }.controlSize(.small).buttonStyle(.borderedProminent)
             }
         }
-        .padding(10)
+        .padding(12)
+        .frame(maxWidth: .infinity, minHeight: 150, maxHeight: 150, alignment: .topLeading)
         .background(RoundedRectangle(cornerRadius: 10).fill(Color.primary.opacity(on ? 0.08 : 0.04)))
         .overlay(RoundedRectangle(cornerRadius: 10).stroke(on ? Color.accentColor.opacity(0.6) : Color.primary.opacity(0.1)))
     }

@@ -52,7 +52,7 @@ func readJSON(_ url: URL) -> Any? {
 
 /// Widgets que podem aparecer na ilha quando você passa a seta por cima.
 enum HoverWidget: String, CaseIterable {
-    case uso, sistema, calendario, lembretes, musica, bandeja, bateria, clima, relogios, pomodoro, noticias, naoLidas = "nao_lidas"
+    case uso, sistema, calendario, lembretes, musica, atalhos, notas, bandeja, bateria, clima, relogios, pomodoro, noticias, naoLidas = "nao_lidas"
 
     var title: String {
         switch self {
@@ -68,6 +68,8 @@ enum HoverWidget: String, CaseIterable {
         case .noticias: return "Notícias locais"
         case .naoLidas: return "Avisos não lidos"
         case .bandeja: return "Bandeja de arquivos"
+        case .atalhos: return "Atalhos (app Atalhos do Mac)"
+        case .notas: return "Notas recentes (app Notas)"
         }
     }
 
@@ -76,7 +78,7 @@ enum HoverWidget: String, CaseIterable {
         case .uso: return "Uso do Claude"; case .sistema: return "Sistema"; case .calendario: return "Calendário"
         case .lembretes: return "Lembretes"; case .musica: return "Música"; case .bateria: return "Bateria"; case .clima: return "Clima"
         case .relogios: return "Relógios"; case .pomodoro: return "Foco"; case .noticias: return "Notícias"; case .naoLidas: return "Não lidos"
-        case .bandeja: return "Bandeja"
+        case .bandeja: return "Bandeja"; case .atalhos: return "Atalhos"; case .notas: return "Notas"
         }
     }
 
@@ -85,7 +87,7 @@ enum HoverWidget: String, CaseIterable {
         case .uso: return "gauge.with.dots.needle.50percent"; case .sistema: return "cpu"; case .calendario: return "calendar"
         case .lembretes: return "checklist"; case .musica: return "music.note"; case .bateria: return "battery.75"; case .clima: return "cloud.sun.fill"
         case .relogios: return "globe"; case .pomodoro: return "timer"; case .noticias: return "newspaper"; case .naoLidas: return "bell.badge"
-        case .bandeja: return "tray.full"
+        case .bandeja: return "tray.full"; case .atalhos: return "square.stack.3d.up.fill"; case .notas: return "note.text"
         }
     }
 
@@ -103,11 +105,13 @@ enum HoverWidget: String, CaseIterable {
         case .noticias: return "Manchetes da sua cidade."
         case .naoLidas: return "Avisos que você deixou para depois."
         case .bandeja: return "Arraste arquivos para a ilha e pegue depois."
+        case .atalhos: return "Rode seus atalhos do app Atalhos com um clique."
+        case .notas: return "As últimas notas do app Notas."
         }
     }
 
     /// widgets que ocupam a largura toda na grade
-    var wide: Bool { [.uso, .sistema, .naoLidas, .bandeja, .noticias, .lembretes].contains(self) }
+    var wide: Bool { [.uso, .sistema, .naoLidas, .bandeja, .noticias, .lembretes, .atalhos].contains(self) }
     static let defaults: [HoverWidget] = [.uso, .sistema, .calendario, .lembretes, .musica, .naoLidas]
 }
 
@@ -138,6 +142,7 @@ final class Config {
         "ilha_tela": "automatica",
         "ilha_som_alerta": true,
         "bandeja": [String](),
+        "atalhos_widget": [String](),
         "ilha_compacta_esquerda": "personagem",
         "widgets_personalizados": [
             ["nome": "IP do Mac na rede", "tipo": "comando", "valor": "ipconfig getifaddr en0 || ipconfig getifaddr en1", "intervalo_seg": 300],

@@ -82,6 +82,8 @@ Widgets prontos:
 | Foco (pomodoro) | Tempo restante e botão de começar/parar |
 | Notícias locais | Duas manchetes do Google Notícias da sua cidade |
 | Bandeja | Arquivos que você arrastou para a ilha |
+| Atalhos | Botões para rodar atalhos do app Atalhos (escolha quais em Ajustes > Widgets; chave `atalhos_widget`) |
+| Notas | As 3 notas mais recentes do app Notas (clique para abrir o Notas) |
 | Avisos não lidos | Os avisos que você encolheu |
 
 > Sobre os widgets do próprio macOS: a Apple não deixa um app mostrar dentro dele os widgets de outros apps
