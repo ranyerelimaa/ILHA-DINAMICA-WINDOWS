@@ -49,7 +49,8 @@ if let i = args.firstIndex(of: "--seta-no-topo") {
     // teste do GitHub Actions: põe a seta no meio do topo da tela, em cima da ilha (como uma pessoa faria)
     let b = CGDisplayBounds(CGMainDisplayID())
     let y = i + 1 < args.count ? Double(args[i + 1]) ?? 3 : 3
-    let p = CGPoint(x: b.midX, y: b.minY + y)
+    let dx = i + 2 < args.count ? Double(args[i + 2]) ?? 0 : 0
+    let p = CGPoint(x: b.midX + dx, y: b.minY + y)
     CGWarpMouseCursorPosition(p)
     CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: p, mouseButton: .left)?.post(tap: .cghidEventTap)
     exit(0)

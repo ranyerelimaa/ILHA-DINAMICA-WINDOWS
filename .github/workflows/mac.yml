@@ -64,7 +64,17 @@ jobs:
             if grep -q "Ilha aberta pela seta" "$LOG"; then r="abriu"; [ $y = 0 ] && ok_topo=1; else r="NÃO abriu"; fi
             echo "::notice title=Seta a ${y} pt do topo::$r"
           done
+          # caminho até a engrenagem (canto de cima, à direita): a ilha não pode fechar no meio
+          $APP --seta-no-topo 500; sleep 2
+          $APP --seta-no-topo 0; sleep 1.5
+          : > "$LOG"
+          for step in "8 60" "20 120" "40 170" "50 195" "56 205"; do set -- $step; $APP --seta-no-topo $1 $2; sleep 0.15; done
+          sleep 1.5
+          cat "$LOG"
+          if grep -q "Seta saiu" "$LOG"; then echo "::error title=Teste da engrenagem::a ilha fechou no caminho até a engrenagem: $(grep 'Seta saiu' "$LOG" | head -1)"; ok_topo=0
+          else echo "::notice title=Teste da engrenagem::a ilha ficou aberta até a engrenagem"; fi
           kill $PID 2>/dev/null || true
+          $APP --seta-no-topo 600   # tira a seta de cima da ilha (senão as fotos da ilha fechada saem abertas)
           if [ $ok_topo = 1 ]; then echo "::notice title=Teste da seta::a ilha abriu com a seta no alto da tela"; else echo "::error title=Teste da seta::a ilha NÃO abriu com a seta no alto da tela"; exit 1; fi
 
       - name: Foto da ilha (seta em cima)
