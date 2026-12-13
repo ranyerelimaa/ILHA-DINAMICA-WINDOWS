@@ -48,6 +48,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         updateStatusItem()
         brain.start()
+        Watchdog.shared.start()
+        if Watchdog.shared.checkLastCrash() != nil {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+                self?.brain.say("Da última vez o app fechou sozinho. Já guardei o motivo: menu > Diagnóstico > Copiar diagnóstico, e me mande.",
+                                mood: "surprise", kind: "warn", secs: 12, title: "Eu caí da última vez")
+            }
+        }
         Hook.repairIfMoved()
         repeatEvery( 60) { [weak self] in self?.updateStatusItem() }
         // demonstração (usada no CI para tirar fotos da ilha)
@@ -70,6 +77,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 if let c = env["CLAUDINHO_CLIMA"] {
                     let p = c.split(separator: "|")
                     b.feeds.weather = Weather(cond: p.count > 1 ? String(p[1]) : "Ensolarado", temp: Int(p[0]) ?? 28)
+                }
+                if env["CLAUDINHO_TESTE_TRAVA"] != nil {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 2) { Log.write("Teste: travando a thread principal por 8 s"); Thread.sleep(forTimeInterval: 8) }
                 }
                 if env["CLAUDINHO_MUSICA"] != nil {
                     b.demoMusic = true; b.nowPlaying = NowPlaying(app: "Spotify", title: "Demonstração", artist: "Claudinho", playing: true)
