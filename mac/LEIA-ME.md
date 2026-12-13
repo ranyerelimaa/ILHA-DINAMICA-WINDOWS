@@ -44,16 +44,28 @@ cd mac
 - Arraste um arquivo para a ilha para o Claude resumir.
 - Some sozinha nos apps em tela cheia (opcional).
 
-**Personalizar a ilha** (menu **Personalizar a ilha...**, atalho ⌘, com o menu aberto)
-- **Mostrar o Claudinho**: desligue para esconder o personagem. A ilha fechada mostra no lugar dele o que você escolher
-  (hora, bateria, clima, CPU ou nada) e, aberta, mostra a hora e a data. Também fica no menu: **Mostrar o Claudinho**.
-- **Widgets ao passar a seta**: marque os que quer ver e arraste (ou use as setas) para mudar a ordem.
-- **Criar um widget seu**, sem programar:
-  - *Comando do Terminal*: mostra as 3 primeiras linhas do que ele imprime (ex.: `pmset -g batt | tail -1`), atualizando a cada N segundos enquanto a ilha está aberta;
-  - *Link*: botão que abre um site;
-  - *Abrir um app*: botão que abre um app pelo nome (ex.: `Notas`);
-  - *Texto fixo*: um recado seu.
-- Se a ilha ficar aberta, use o **×** do aviso ou **Ilha dinâmica > Recolher a ilha agora**.
+**Ajustes do Claudinho** (menu **Ajustes do Claudinho...**, ⌘, com o menu aberto), no estilo do NotchNook: uma janela
+com barra lateral.
+- **Geral**: abrir com o Mac, contador na barra, avisos do Claude Code, modelo, pausas, pomodoro, cidade do clima, checkup.
+- **Aparência**: estilo *Clássico* (preto) ou *Vidro* (translúcido), widgets *lado a lado* ou *em lista*, largura da ilha,
+  mostrar ou esconder o Claudinho, skin e o que aparece na ilha fechada (hora, bateria, clima, CPU ou nada).
+- **Comportamento**: abrir ao passar a seta ou só ao clicar, quanto esperar antes de abrir, quanto tempo fica aberta
+  depois que a seta sai, som nos alertas, esconder em tela cheia.
+- **Widgets**: a lista do que está na ilha (arraste para reordenar, − para tirar), a **galeria** com todos os widgets
+  (botão **Adicionar**) e o formulário **Criar um widget seu**:
+  - *Comando do Terminal*: mostra as 3 primeiras linhas do que ele imprime (ex.: `pmset -g batt | tail -1`);
+  - *Link*: botão que abre um site; *Abrir um app*: botão que abre um app pelo nome (ex.: `Notas`); *Texto fixo*.
+- **Telas**: mostrar a ilha na tela com notch ou na tela principal.
+
+**Editar direto na ilha** (clique direito na ilha > **Editar widgets na ilha**): a ilha fica aberta com os widgets
+tremendo; arraste um sobre o outro para trocar de lugar, use ‹ › para mover, − para tirar e **Adicionar widget** para
+pôr outro. **Concluído** fecha. **Mais opções...** abre a galeria.
+
+**Bandeja**: com o widget *Bandeja* ligado, arraste arquivos até a ilha para guardá-los ali. Dois cliques abrem,
+arrastar para fora leva o arquivo, e o clique direito tem *Mostrar no Finder*, *Resumir com o Claude* e *Tirar da bandeja*.
+Sem a bandeja, soltar um arquivo na ilha pede ao Claude um resumo.
+
+Se a ilha ficar aberta, use o **×** do aviso ou **Ilha dinâmica > Recolher a ilha agora**.
 
 Widgets prontos:
 
@@ -69,6 +81,7 @@ Widgets prontos:
 | Relógio mundial | Cidades da chave `relogios` do config |
 | Foco (pomodoro) | Tempo restante e botão de começar/parar |
 | Notícias locais | Duas manchetes do Google Notícias da sua cidade |
+| Bandeja | Arquivos que você arrastou para a ilha |
 | Avisos não lidos | Os avisos que você encolheu |
 
 > Sobre os widgets do próprio macOS: a Apple não deixa um app mostrar dentro dele os widgets de outros apps
@@ -93,11 +106,18 @@ Usa as mesmas chaves do Windows, mais estas:
 
 | Chave | Padrão | Para quê |
 |---|---|---|
-| `ilha_widgets` | `["uso","sistema","calendario","lembretes","musica","nao_lidas"]` | Widgets ao passar a seta, na ordem. Também: `bateria`, `clima`, `relogios`, `pomodoro`, `noticias` |
+| `ilha_widgets` | `["uso","sistema","calendario","lembretes","musica","nao_lidas"]` | Widgets ao passar a seta, na ordem. Também: `bateria`, `clima`, `relogios`, `pomodoro`, `noticias`, `bandeja` |
 | `relogios` | Lisboa e Nova York | `{ "nome": "Tóquio", "fuso": "Asia/Tokyo" }` |
 | `ilha_texto_compacto` | `true` | Linha de status embaixo do notch |
 | `contador_na_barra` | `true` | Porcentagem ao lado do Claudinho na barra de menus |
 | `mostrar_personagem` | `true` | `false` esconde o Claudinho da ilha e da barra de menus |
+| `ilha_estilo` | `"classico"` | `classico` (preto) ou `vidro` (translúcido) |
+| `ilha_layout` | `"grade"` | `grade` (lado a lado) ou `lista` |
+| `ilha_largura` | `540` | Largura da ilha aberta (420 a 760) |
+| `ilha_abrir_com_clique` | `false` | `true` = só abre ao clicar |
+| `ilha_atraso_abrir_ms` / `ilha_tempo_fechar_ms` | `0` / `400` | Espera antes de abrir / tempo aberta depois que a seta sai |
+| `ilha_tela` | `"automatica"` | `automatica` (tela com notch) ou `principal` |
+| `ilha_som_alerta` | `true` | Som nos alertas |
 | `ilha_compacta_esquerda` | `"personagem"` | Lado esquerdo da ilha fechada: `personagem`, `relogio`, `bateria`, `clima`, `cpu` ou `nada` |
 | `widgets_personalizados` | 1 exemplo | `{ "nome": "Docker", "tipo": "comando", "valor": "docker ps -q \| wc -l", "intervalo_seg": 60 }` (tipos: `comando`, `link`, `app`, `texto`). Para aparecer, o id `custom:Nome` precisa estar em `ilha_widgets` (a janela faz isso sozinha) |
 

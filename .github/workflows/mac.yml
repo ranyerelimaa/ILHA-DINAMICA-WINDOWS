@@ -82,6 +82,30 @@ jobs:
         if: contains(github.event.head_commit.message, '[fotos]')
         run: ./ci-foto.sh sem-personagem-fechada "CLAUDINHO_DEMO=compact CLAUDINHO_SEM_PERSONAGEM=1"
 
+      - name: Foto da ilha (editando widgets)
+        working-directory: mac
+        continue-on-error: true
+        if: contains(github.event.head_commit.message, '[fotos-ajustes]')
+        run: Q=35 ./ci-foto.sh editando "CLAUDINHO_DEMO=editing CLAUDINHO_SEM_PERSONAGEM=1" ilha 420
+
+      - name: Foto da ilha (vidro, em lista)
+        working-directory: mac
+        continue-on-error: true
+        if: contains(github.event.head_commit.message, '[fotos-ajustes]')
+        run: Q=35 ./ci-foto.sh vidro "CLAUDINHO_DEMO=expanded CLAUDINHO_ESTILO=vidro" ilha 420
+
+      - name: Foto dos Ajustes (widgets)
+        working-directory: mac
+        continue-on-error: true
+        if: contains(github.event.head_commit.message, '[fotos-ajustes]')
+        run: Q=30 ./ci-foto.sh ajustes-widgets "CLAUDINHO_DEMO=settings" janela
+
+      - name: Foto dos Ajustes (comportamento)
+        working-directory: mac
+        continue-on-error: true
+        if: contains(github.event.head_commit.message, '[fotos-ajustes]')
+        run: Q=30 ./ci-foto.sh ajustes-comportamento "CLAUDINHO_DEMO=settings-comportamento" janela
+
       - name: Empacotar
         working-directory: mac/dist
         run: ditto -c -k --keepParent Claudinho.app Claudinho-mac.zip

@@ -53,6 +53,10 @@ final class Brain: ObservableObject {
     @Published var heaviest: String?
     @Published var widgetsVersion = 0
     @Published var customOutputs: [String: String] = [:]
+    @Published var editing = false
+    @Published var tray: [URL] = []
+    private var overSince: Date?
+    private var clickOpened = false
     private var customNext: [String: Date] = [:]
     @Published var notch = NotchGeometry.current()
 
@@ -83,6 +87,8 @@ final class Brain: ObservableObject {
     private var rotText: (String, Color)?
 
     init() {
+        NotchGeometry.preference = cfg.string("ilha_tela", "automatica")
+        notch = NotchGeometry.current()
         let n = Date()
         nextHealth = ["agua": n.addingTimeInterval(Double(cfg.int("agua_min")) * 60),
                       "alongar": n.addingTimeInterval(Double(cfg.int("alongar_min")) * 60),
@@ -90,6 +96,7 @@ final class Brain: ObservableObject {
         usageSvc.onUpdate = { [weak self] u, err in self?.showUsage(u, err) }
         if let u = usageSvc.current { showUsage(u, nil, initial: true) }
         updateSkin()
+        loadTray()
     }
 
     func start() {
@@ -169,17 +176,20 @@ final class Brain: ObservableObject {
     // ================= Modo da ilha (compacta, aberta, aviso) =================
     /// chamado pela janela a cada movimento: a seta está em cima da ilha?
     func setPointerOver(_ over: Bool) {
-        if !over { suppressHover = false }
+        if !over { suppressHover = false; overSince = nil; clickOpened = false } else if overSince == nil { overSince = Date() }
+        let delay = Double(cfg.int("ilha_atraso_abrir_ms")) / 1000
+        let clickMode = cfg.bool("ilha_abrir_com_clique")
+        let wantOpen = over && (clickMode ? clickOpened : Date().timeIntervalSince(overSince ?? Date()) >= delay)
         // aviso aberto + seta por cima = encolhe e guarda como "não lida"
         if over, let f = flash, !f.sticky, let s = f.shownAt, Date().timeIntervalSince(s) > 0.7 {
             unread.append(f); if unread.count > 20 { unread.removeFirst() }
             flash = nil; suppressHover = true; hover = false; hoverUntil = .distantPast
             showNextFlash()
         }
-        if over && !suppressHover {
+        if wantOpen && !suppressHover {
             if !hover { hover = true; hoverPhrase = Phrases.hover(name: myName(), weather: feeds.weather, mood: mood, skin: skin, working: !working.isEmpty); refreshAgenda() }
         } else if hover && !over {
-            hover = false; hoverUntil = Date().addingTimeInterval(0.4)
+            hover = false; hoverUntil = Date().addingTimeInterval(Double(cfg.int("ilha_tempo_fechar_ms")) / 1000)
         }
         updateMode()
     }
@@ -203,7 +213,7 @@ final class Brain: ObservableObject {
         if flash == nil && !flashQueue.isEmpty { showNextFlash() }
         var m: IslandMode = .compact
         if flash != nil { m = .notif }
-        else if hover || now < hoverUntil || now < pinUntil { m = .expanded }
+        else if editing || hover || now < hoverUntil || now < pinUntil { m = .expanded }
         // não lidas: viu a lista na ilha aberta por 1,5 s = lidas
         if m == .expanded && !unread.isEmpty { if expShownAt == nil { expShownAt = now } }
         else if let e = expShownAt {
@@ -247,6 +257,7 @@ final class Brain: ObservableObject {
 
     private func knock() {
         lastKnock = Date()
+        guard cfg.bool("ilha_som_alerta") else { return }
         for i in 0..<3 {
             DispatchQueue.main.asyncAfter(deadline: .now() + Double(i) * 0.18) { NSSound(named: "Tink")?.play() }
         }
@@ -254,6 +265,7 @@ final class Brain: ObservableObject {
 
     /// clique na ilha
     func clickIsland(option: Bool) {
+        if editing { return }
         if let f = flash {
             flash = nil
             if option, f.action.hasPrefix("rem-done:") { snoozeReminder(String(f.action.dropFirst(9))) }
@@ -262,7 +274,47 @@ final class Brain: ObservableObject {
             showNextFlash(); updateMode()
             return
         }
+        if mode == .compact && cfg.bool("ilha_abrir_com_clique") { clickOpened = true; setPointerOver(true); return }
         runAction("open-claude")
+    }
+
+    // ================= Editar a ilha (como um "workspace") =================
+    func startEditing() { editing = true; updateMode() }
+    func stopEditing() { editing = false; pinUntil = .distantPast; updateMode() }
+
+    func removeWidget(_ id: String) { cfg.setWidgetIds(cfg.widgetIds.filter { $0 != id }); widgetsChanged() }
+    func addWidget(_ id: String) { var l = cfg.widgetIds; if !l.contains(id) { l.append(id) }; cfg.setWidgetIds(l); widgetsChanged() }
+    func moveWidget(_ id: String, _ d: Int) {
+        var l = cfg.widgetIds
+        guard let i = l.firstIndex(of: id), i + d >= 0, i + d < l.count else { return }
+        l.swapAt(i, i + d); cfg.setWidgetIds(l); widgetsChanged()
+    }
+    /// solta um widget em cima de outro (arrastar dentro da ilha)
+    func dropWidget(_ id: String, before target: String) {
+        var l = cfg.widgetIds
+        guard id != target, let from = l.firstIndex(of: id) else { return }
+        l.remove(at: from)
+        let to = l.firstIndex(of: target) ?? l.count
+        l.insert(id, at: to); cfg.setWidgetIds(l); widgetsChanged()
+    }
+
+    // ================= Bandeja de arquivos =================
+    func loadTray() {
+        tray = cfg.stringList("bandeja").map { URL(fileURLWithPath: $0) }.filter { FileManager.default.fileExists(atPath: $0.path) }
+    }
+    func addToTray(_ urls: [URL]) {
+        for u in urls where !tray.contains(u) { tray.append(u) }
+        if tray.count > 24 { tray.removeFirst(tray.count - 24) }
+        cfg.set("bandeja", tray.map { $0.path })
+        pin(3)
+    }
+    func removeFromTray(_ u: URL) { tray.removeAll { $0 == u }; cfg.set("bandeja", tray.map { $0.path }) }
+    func clearTray() { tray = []; cfg.set("bandeja", [String]()) }
+
+    /// arquivo solto na ilha: vai para a bandeja (se ela estiver ligada) ou o Claude resume
+    func dropped(_ urls: [URL]) {
+        if cfg.widgetIds.contains(HoverWidget.bandeja.rawValue) { addToTray(urls) }
+        else if let u = urls.first { summarizeFile(u) }
     }
 
     func runAction(_ act: String) {
@@ -735,8 +787,11 @@ struct NotchGeometry: Equatable {
     var screenFrame: CGRect = .zero
     var hasNotch: Bool { height > 0 && width > 0 }
 
+    /// "automatica" = a tela com notch (ou a principal); "principal" = a tela com a barra de menus
+    static var preference = "automatica"
     static func screen() -> NSScreen? {
-        NSScreen.screens.first { $0.safeAreaInsets.top > 0 } ?? NSScreen.main ?? NSScreen.screens.first
+        if preference == "principal" { return NSScreen.screens.first }
+        return NSScreen.screens.first { $0.safeAreaInsets.top > 0 } ?? NSScreen.main ?? NSScreen.screens.first
     }
 
     static func current() -> NotchGeometry {

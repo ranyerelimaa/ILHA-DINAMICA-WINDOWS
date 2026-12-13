@@ -77,10 +77,18 @@ struct IslandRoot: View {
                 .gesture(TapGesture(count: 2).onEnded { onDoubleClick() }
                     .exclusively(before: TapGesture().onEnded { brain.clickIsland(option: NSEvent.modifierFlags.contains(.option)) }))
                 .onDrop(of: [UTType.fileURL], isTargeted: nil) { providers in
-                    guard let p = providers.first else { return false }
-                    _ = p.loadObject(ofClass: URL.self) { url, _ in
-                        if let url = url { DispatchQueue.main.async { brain.summarizeFile(url) } }
+                    let fileProviders = providers.filter { $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) }
+                    guard !fileProviders.isEmpty else { return false }
+                    let group = DispatchGroup()
+                    final class Box { var urls: [URL] = [] }
+                    let box = Box()
+                    for p in fileProviders {
+                        group.enter()
+                        _ = p.loadObject(ofClass: URL.self) { url, _ in
+                            DispatchQueue.main.async { if let url = url { box.urls.append(url) }; group.leave() }
+                        }
                     }
+                    group.notify(queue: .main) { if !box.urls.isEmpty { brain.dropped(box.urls) } }
                     return true
                 }
             Spacer(minLength: 0)
@@ -99,8 +107,21 @@ struct IslandBody: View {
     var body: some View {
         content
             .padding(.horizontal, 8)   // espaço das curvinhas do topo
-            .background(NotchShape(radius: brain.mode == .compact ? (notch.hasNotch ? 12 : 16) : 26).fill(Theme.island))
+            .background(islandBackground)
             .animation(.spring(response: 0.38, dampingFraction: 0.8), value: brain.mode)
+    }
+
+    /// estilo "clássico" (preto, some no notch) ou "vidro" (translúcido)
+    @ViewBuilder var islandBackground: some View {
+        let shape = NotchShape(radius: brain.mode == .compact ? (notch.hasNotch ? 12 : 16) : 26)
+        if brain.cfg.string("ilha_estilo", "classico") == "vidro" && brain.mode != .compact {
+            ZStack {
+                shape.fill(.ultraThinMaterial)
+                shape.fill(Color.black.opacity(0.45))
+            }.environment(\.colorScheme, .dark)
+        } else {
+            shape.fill(Theme.island)
+        }
     }
 
     @ViewBuilder var content: some View {
@@ -196,7 +217,7 @@ struct IslandBody: View {
     }
 
     // ---------- aberta (passar a seta) ----------
-    var expandedWidth: CGFloat { max(470, notch.width + 160) }
+    var expandedWidth: CGFloat { max(CGFloat(min(760, max(400, brain.cfg.int("ilha_largura")))), notch.width + 160) }
 
     var expanded: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -224,10 +245,7 @@ struct IslandBody: View {
                     Text(brain.five.map { "\($0)%" } ?? "--").font(.system(size: 12, weight: .semibold)).foregroundColor(Theme.text)
                 }
             }
-            ForEach(brain.cfg.widgetIds, id: \.self) { id in
-                if let w = HoverWidget(rawValue: id) { WidgetView(brain: brain, widget: w) }
-                else if let c = brain.cfg.customWidgets.first(where: { $0.id == id }) { CustomWidgetView(brain: brain, widget: c) }
-            }
+            WidgetArea(brain: brain, width: expandedWidth - 32)
         }
         .padding(.top, topPad).padding(.horizontal, 16).padding(.bottom, 16)
         .frame(width: expandedWidth, alignment: .leading)
@@ -413,6 +431,8 @@ struct WidgetView: View {
                 if brain.feeds.news.isEmpty { Text("Carregando notícias...").font(.system(size: 11.5)).foregroundColor(Theme.muted) }
                 ForEach(Array(brain.feeds.news.prefix(2).enumerated()), id: \.offset) { _, n in line(Theme.muted, "", n) }
             }
+        case .bandeja:
+            TrayView(brain: brain)
         case .naoLidas:
             if !brain.unread.isEmpty {
                 VStack(alignment: .leading, spacing: 5) {
@@ -467,6 +487,155 @@ struct CustomWidgetView: View {
         } else {
             Shell.runAsync("/usr/bin/open", ["-a", widget.valor]) { code, _ in
                 if code != 0 { brain.say("Não achei o app '\(widget.valor)'. Use o nome igual ao da pasta Aplicativos.", mood: "think", secs: 6) }
+            }
+        }
+    }
+}
+
+
+// ================= Área dos widgets: lista ou grade, com modo de edição =================
+
+struct WidgetArea: View {
+    @ObservedObject var brain: Brain
+    let width: CGFloat
+
+    var ids: [String] {
+        let all = brain.cfg.widgetIds
+        // "não lidos" vazio some (a não ser editando)
+        return brain.editing || !brain.unread.isEmpty ? all : all.filter { $0 != HoverWidget.naoLidas.rawValue }
+    }
+    var grid: Bool { brain.cfg.string("ilha_layout", "grade") == "grade" }
+
+    func isWide(_ id: String) -> Bool { HoverWidget(rawValue: id)?.wide ?? false }
+
+    /// linhas da grade: widgets "largos" sozinhos, os outros dois a dois
+    var rows: [[String]] {
+        guard grid else { return ids.map { [$0] } }
+        var out: [[String]] = []; var pending: String?
+        for id in ids {
+            if isWide(id) {
+                if let p = pending { out.append([p]); pending = nil }
+                out.append([id])
+            } else if let p = pending { out.append([p, id]); pending = nil }
+            else { pending = id }
+        }
+        if let p = pending { out.append([p]) }
+        return out
+    }
+
+    @ViewBuilder func cell(_ id: String) -> some View {
+        Group {
+            if let w = HoverWidget(rawValue: id) { WidgetView(brain: brain, widget: w) }
+            else if let c = brain.cfg.customWidgets.first(where: { $0.id == id }) { CustomWidgetView(brain: brain, widget: c) }
+        }
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .padding(grid ? 10 : 0)
+        .padding(.top, brain.editing ? 20 : 0)   // espaço para os botões de edição não cobrirem o conteúdo
+        .padding(.horizontal, brain.editing && !grid ? 6 : 0)
+        .background(grid ? RoundedRectangle(cornerRadius: 14).fill(Color.white.opacity(0.06)) : nil)
+        .overlay(alignment: .topTrailing) { if brain.editing { editControls(id) } }
+        .overlay(brain.editing ? RoundedRectangle(cornerRadius: 14).stroke(Theme.acc.opacity(0.6), style: StrokeStyle(lineWidth: 1, dash: [4, 3])) : nil)
+        .onDrag { NSItemProvider(object: id as NSString) }
+        .onDrop(of: [UTType.plainText], isTargeted: nil) { providers in
+            guard brain.editing, let p = providers.first else { return false }
+            _ = p.loadObject(ofClass: NSString.self) { obj, _ in
+                if let s = obj as? String { DispatchQueue.main.async { brain.dropWidget(s, before: id) } }
+            }
+            return true
+        }
+    }
+
+    func editControls(_ id: String) -> some View {
+        HStack(spacing: 2) {
+            Button { brain.moveWidget(id, -1) } label: { Image(systemName: "chevron.left.circle.fill") }
+            Button { brain.moveWidget(id, 1) } label: { Image(systemName: "chevron.right.circle.fill") }
+            Button { brain.removeWidget(id) } label: { Image(systemName: "minus.circle.fill").foregroundColor(Theme.bad) }
+        }
+        .buttonStyle(.plain).font(.system(size: 15)).foregroundColor(Theme.muted)
+        .padding(3).background(Capsule().fill(Color.black.opacity(0.6))).padding(4)
+    }
+
+    var available: [(String, String, String)] {
+        HoverWidget.allCases.filter { !brain.cfg.widgetIds.contains($0.rawValue) }.map { ($0.rawValue, $0.shortTitle, $0.icon) }
+            + brain.cfg.customWidgets.filter { !brain.cfg.widgetIds.contains($0.id) }.map { ($0.id, $0.nome, "puzzlepiece.extension") }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: grid ? 8 : 12) {
+            ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                HStack(alignment: .top, spacing: 8) { ForEach(row, id: \.self) { cell($0) } }
+            }
+            if brain.editing {
+                HStack(spacing: 10) {
+                    Menu {
+                        ForEach(available, id: \.0) { a in
+                            Button { brain.addWidget(a.0) } label: { Label(a.1, systemImage: a.2) }
+                        }
+                        if available.isEmpty { Text("Todos os widgets já estão na ilha") }
+                    } label: {
+                        Label("Adicionar widget", systemImage: "plus.circle.fill")
+                    }
+                    .menuStyle(.borderlessButton).fixedSize()
+                    Button("Mais opções...") { NotificationCenter.default.post(name: .claudinhoOpenSettings, object: nil) }
+                        .buttonStyle(.plain).foregroundColor(Theme.info)
+                    Spacer()
+                    Button { brain.stopEditing() } label: {
+                        Text("Concluído").font(.system(size: 12, weight: .semibold)).foregroundColor(.black)
+                            .padding(.horizontal, 12).padding(.vertical, 5).background(Capsule().fill(Theme.text))
+                    }.buttonStyle(.plain)
+                }
+                .font(.system(size: 12, weight: .semibold))
+                Text("Arraste um widget sobre outro para trocar de lugar.").font(.system(size: 10.5)).foregroundColor(Theme.muted)
+            }
+        }
+        .frame(width: width, alignment: .leading)
+    }
+}
+
+extension Notification.Name { static let claudinhoOpenSettings = Notification.Name("claudinhoOpenSettings") }
+
+// ================= Bandeja de arquivos =================
+
+struct TrayView: View {
+    @ObservedObject var brain: Brain
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("BANDEJA").font(.system(size: 9.5, weight: .semibold)).tracking(0.6).foregroundColor(Theme.muted)
+                Spacer()
+                if !brain.tray.isEmpty {
+                    Button("Limpar") { brain.clearTray() }.buttonStyle(.plain).font(.system(size: 10.5)).foregroundColor(Theme.muted)
+                }
+            }
+            if brain.tray.isEmpty {
+                HStack(spacing: 8) {
+                    Image(systemName: "arrow.down.doc").foregroundColor(Theme.muted)
+                    Text("Arraste arquivos até a ilha para guardar aqui").font(.system(size: 11.5)).foregroundColor(Theme.muted)
+                }
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .background(RoundedRectangle(cornerRadius: 10).stroke(Theme.muted.opacity(0.5), style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 10) {
+                        ForEach(brain.tray, id: \.self) { u in
+                            VStack(spacing: 3) {
+                                Image(nsImage: NSWorkspace.shared.icon(forFile: u.path)).resizable().frame(width: 36, height: 36)
+                                Text(u.lastPathComponent).font(.system(size: 9.5)).foregroundColor(Theme.text).lineLimit(1).frame(width: 64)
+                            }
+                            .onTapGesture(count: 2) { NSWorkspace.shared.open(u) }
+                            .onDrag { NSItemProvider(object: u as NSURL) }
+                            .contextMenu {
+                                Button("Abrir") { NSWorkspace.shared.open(u) }
+                                Button("Mostrar no Finder") { NSWorkspace.shared.activateFileViewerSelecting([u]) }
+                                Button("Resumir com o Claude") { brain.summarizeFile(u) }
+                                Button("Tirar da bandeja") { brain.removeFromTray(u) }
+                            }
+                            .help(u.path)
+                        }
+                    }
+                }
+                Text("Dois cliques abrem · arraste para fora para usar · botão direito para mais").font(.system(size: 10)).foregroundColor(Theme.muted)
             }
         }
     }
