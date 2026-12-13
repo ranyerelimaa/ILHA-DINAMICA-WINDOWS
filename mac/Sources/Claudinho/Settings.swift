@@ -179,7 +179,7 @@ struct GeneralPane: View {
             Section {
                 Toggle("Avisar quando o Claude terminar uma tarefa", isOn: m.bool("avisar_tarefas_claude"))
                 Toggle("Mostrar \"Trabalhando\" também quando o app Claude estiver respondendo", isOn: m.bool("detectar_app_claude"))
-                footnote("O app Claude não avisa quando está respondendo; o Claudinho percebe pelo uso de processador do app. Conversas no navegador e sessões na nuvem não chegam ao Mac.")
+                footnote("O app Claude não avisa quando está respondendo; o notchbad percebe pelo uso de processador do app. Conversas no navegador e sessões na nuvem não chegam ao Mac.")
                 HStack {
                     Button("Ligar avisos do Claude Code (hooks)") { hookMsg = Hook.install(); m.brain.say(hookMsg, kind: "ok", secs: 8) }
                     if !hookMsg.isEmpty { footnote(hookMsg).lineLimit(2) }
@@ -467,7 +467,7 @@ struct AboutPane: View {
                 HStack(spacing: 16) {
                     Image(nsImage: Mascot.image("happy", 0, skin: m.brain.skin)).resizable().interpolation(.none).frame(width: 64, height: 64)
                     VStack(alignment: .leading) {
-                        Text("Claudinho").font(.title2.bold())
+                        Text("notchbad").font(.title2.bold())
                         Text("Versão \(v) (\(Diag.buildStamp)) · ilha dinâmica para o Claude no Mac").foregroundColor(.secondary)
                     }
                 }.padding(.vertical, 6)
@@ -515,7 +515,7 @@ final class SettingsController {
             let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 820, height: 640),
                              styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                              backing: .buffered, defer: false)
-            w.title = "Ajustes do Claudinho"
+            w.title = "Ajustes do notchbad"
             w.isReleasedWhenClosed = false
             w.contentView = NSHostingView(rootView: SettingsView(m: m))
             w.center()

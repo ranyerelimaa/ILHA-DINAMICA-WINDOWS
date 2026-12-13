@@ -283,7 +283,7 @@ enum MacApps {
         end tell
         """
         let r = Shell.run("/usr/bin/osascript", ["-e", script], timeout: 15)
-        if r.0 != 0 { return ([], "Libere em Ajustes do Sistema > Privacidade > Automação > Claudinho > Notas") }
+        if r.0 != 0 { return ([], "Libere em Ajustes do Sistema > Privacidade > Automação > notchbad > Notas") }
         return (r.1.split(separator: "\n").map(String.init).filter { !$0.isEmpty }, nil)
     }
 }

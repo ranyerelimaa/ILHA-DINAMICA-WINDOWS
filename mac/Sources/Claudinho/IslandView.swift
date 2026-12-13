@@ -298,7 +298,7 @@ struct IslandBody: View {
                 Button { NotificationCenter.default.post(name: .claudinhoShowMenu, object: nil) } label: {
                     Image(systemName: "gearshape.fill").font(.system(size: 15)).foregroundColor(Theme.muted)
                         .frame(width: 28, height: 28).background(Circle().fill(Color.white.opacity(0.08)))
-                }.buttonStyle(.plain).help("Menu e ajustes do Claudinho")
+                }.buttonStyle(.plain).help("Menu e ajustes do notchbad")
                 ZStack {
                     Ring(pct: brain.five, color: Theme.usage(brain.five), size: 44, line: 5)
                     Text(brain.five.map { "\($0)%" } ?? "--").font(.system(size: 12, weight: .semibold)).foregroundColor(Theme.text)

@@ -48,6 +48,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         updateStatusItem()
         brain.start()
+        Hook.repairIfMoved()
         repeatEvery( 60) { [weak self] in self?.updateStatusItem() }
         // demonstração (usada no CI para tirar fotos da ilha)
         if let demo = ProcessInfo.processInfo.environment["CLAUDINHO_DEMO"] {
@@ -178,7 +179,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(.separator())
 
         // ---- ilha: personagem e widgets ----
-        item("Ajustes do Claudinho...", menu, key: ",") { [weak self] in self?.settings.show() }
+        item("Ajustes do notchbad...", menu, key: ",") { [weak self] in self?.settings.show() }
         if b.editing { item("Terminar a edição dos widgets", menu) { b.stopEditing() } }
         else { item("Editar widgets na ilha", menu) { b.startEditing() } }
         item("Galeria de widgets...", menu) { [weak self] in self?.settings.show(.widgets) }
@@ -280,7 +281,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return true
         }
         img.isTemplate = false
-        img.accessibilityDescription = "Claudinho"
+        img.accessibilityDescription = "notchbad"
         return img
     }
 

@@ -57,6 +57,24 @@ enum Hook {
     }
 
     /// Coloca os hooks no ~/.claude/settings.json (com backup). Devolve uma mensagem para o usuário.
+    /// o app mudou de lugar/nome (ex.: Claudinho.app → notchbad.app): se os ganchos apontam para um app que não existe mais, refaz
+    static func repairIfMoved() {
+        guard let exe = Bundle.main.executablePath, exe.hasPrefix("/Applications/"),
+              let settings = readJSON(Paths.claudeSettings) as? [String: Any],
+              let hooks = settings["hooks"] as? [String: Any] else { return }
+        var stale = false
+        for (_, v) in hooks {
+            for entry in (v as? [[String: Any]]) ?? [] {
+                for h in (entry["hooks"] as? [[String: Any]]) ?? [] {
+                    let c = (h["command"] as? String) ?? ""
+                    guard c.contains(" --hook "), c.contains("Claudinho.app") || c.contains("notchbad.app"), !c.contains(exe) else { continue }
+                    stale = true
+                }
+            }
+        }
+        if stale { _ = install(); Log.write("Ganchos do Claude Code atualizados para o novo caminho do app") }
+    }
+
     static func install() -> String {
         guard let exe = Bundle.main.executablePath else { return "Não achei o caminho do app." }
         let url = Paths.claudeSettings
@@ -76,7 +94,7 @@ enum Hook {
             // tira versões antigas do Claudinho (caminho do app pode ter mudado)
             list = list.filter { entry in
                 let hs = (entry["hooks"] as? [[String: Any]]) ?? []
-                return !hs.contains { (($0["command"] as? String) ?? "").contains("Claudinho.app") }
+                return !hs.contains { c in let s = (c["command"] as? String) ?? ""; return s.contains("Claudinho.app") || s.contains("notchbad.app") }
             }
             let cmd = "\"\(exe)\" --hook \(tipo)"
             list.append(["hooks": [["type": "command", "timeout": 15, "command": cmd]]])

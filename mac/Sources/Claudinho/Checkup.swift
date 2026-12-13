@@ -96,7 +96,7 @@ enum Checkup {
         h1{font-weight:600}.sub{color:#999}.card{background:#1c1c1e;border-radius:14px;padding:14px 18px;margin:12px 0;border-left:5px solid #64aaff}
         .card.alto{border-color:#ff453a}.card.medio{border-color:#ff9500}.card h3{margin:6px 0}.card p{margin:4px 0;color:#ccc}.tip{color:#9fd8ff!important}
         .tag{font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:#aaa}ul{color:#8fdc9f}</style></head><body>
-        <h1>Checkup do Mac</h1><p class="sub">Feito pelo Claudinho em \(f.string(from: Date())). Nada foi apagado ou movido.</p>
+        <h1>Checkup do Mac</h1><p class="sub">Feito pelo notchbad em \(f.string(from: Date())). Nada foi apagado ou movido.</p>
         \(rows.isEmpty ? "<p>Nenhum problema encontrado.</p>" : rows)
         <h2>Tudo certo</h2><ul>\(oks)</ul></body></html>
         """

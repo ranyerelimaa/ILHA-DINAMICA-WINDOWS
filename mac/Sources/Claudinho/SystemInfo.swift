@@ -102,7 +102,7 @@ final class SysInfo {
         if on {
             let ok = IOPMAssertionCreateWithName(kIOPMAssertionTypePreventUserIdleSystemSleep as CFString,
                                                  IOPMAssertionLevel(kIOPMAssertionLevelOn),
-                                                 "Claudinho: o Claude está trabalhando" as CFString, &assertion)
+                                                 "notchbad: o Claude está trabalhando" as CFString, &assertion)
             awake = ok == kIOReturnSuccess
             Log.write("Impedindo suspensão: há trabalho em andamento")
         } else {

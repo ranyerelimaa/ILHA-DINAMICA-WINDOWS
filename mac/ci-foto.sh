@@ -2,7 +2,7 @@
 # Usado só no GitHub Actions: abre o app em modo demonstração, fotografa o topo da tela
 # e publica a foto (JPEG em base64, em pedaços) como anotações do job.
 NAME="$1"; ENVS="$2"; MODO="${3:-ilha}"   # ilha = topo da tela; janela = janela de Ajustes no centro
-APP=dist/Claudinho.app/Contents/MacOS/Claudinho
+APP=dist/notchbad.app/Contents/MacOS/Claudinho
 [ -z "${SETA:-}" ] && "$APP" --seta-no-topo 600   # seta longe da ilha, a não ser que o teste peça
 env $ENVS "$APP" & PID=$!
 sleep 6
