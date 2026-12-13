@@ -712,9 +712,63 @@ struct AutoWing: View {
             Image(systemName: "checkmark.circle.fill").font(.system(size: 13, weight: .semibold)).foregroundColor(Theme.ok)
                 .help("O Claude terminou")
         default:
-            Image(systemName: "sparkle").font(.system(size: 12, weight: .semibold)).foregroundColor(Theme.acc.opacity(0.75))
-                .help("Claude parado")
+            idle
         }
+    }
+
+    // ---------- Claude parado: alterna clima, data, próximo compromisso e uso ----------
+    struct IdleItem { let id: String; let icon: String; let iconColor: Color; let text: String; let help: String }
+
+    var idleItems: [IdleItem] {
+        var out: [IdleItem] = []
+        if let w = brain.feeds.weather {
+            let (ic, col) = Self.weatherSymbol(w.cond)
+            out.append(IdleItem(id: "clima", icon: ic, iconColor: col, text: "\(w.temp)°", help: "\(w.temp)°C · \(w.cond)"))
+        }
+        let now = Date()
+        out.append(IdleItem(id: "data", icon: "calendar", iconColor: Theme.acc, text: Self.shortDate.string(from: now).replacingOccurrences(of: ".", with: ""),
+                            help: IslandBody.longDate.string(from: now)))
+        if let e = brain.nextEventToday {
+            out.append(IdleItem(id: "evento", icon: "calendar.badge.clock", iconColor: Color(nsColor: e.color), text: e.time, help: "Próximo: \(e.title) às \(e.time)"))
+        }
+        if let p = brain.five, p > 0 {
+            out.append(IdleItem(id: "uso", icon: "gauge.with.dots.needle.50percent", iconColor: Theme.usage(p), text: "\(p)%", help: "Uso do Claude nas últimas 5 horas"))
+        }
+        return out
+    }
+
+    @ViewBuilder var idle: some View {
+        let items = idleItems
+        let it = items[brain.idleSlide % items.count]
+        ZStack(alignment: .leading) {
+            HStack(spacing: 4) {
+                Image(systemName: it.icon).symbolRenderingMode(it.id == "clima" ? .multicolor : .monochrome).font(.system(size: 11, weight: .semibold)).foregroundColor(it.iconColor)
+                Text(it.text).font(small).foregroundColor(Theme.text).lineLimit(1).minimumScaleFactor(0.75)
+            }
+            .id(it.id)
+            .transition(.asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity),
+                                    removal: .move(edge: .top).combined(with: .opacity)))
+        }
+        .frame(height: size).clipped()
+        .animation(.spring(response: 0.45, dampingFraction: 0.85), value: it.id)
+        .help(it.help)
+    }
+
+    static let shortDate: DateFormatter = { let f = DateFormatter(); f.locale = ptBR; f.dateFormat = "EEE d"; return f }()
+
+    /// ícone do SF Symbols para a condição do tempo (wttr.in em português)
+    static func weatherSymbol(_ cond: String) -> (String, Color) {
+        let c = cond.lowercased()
+        let h = Calendar.current.component(.hour, from: Date())
+        let night = h < 6 || h >= 18
+        if c.contains("trovo") || c.contains("tempest") { return ("cloud.bolt.rain.fill", Theme.info) }
+        if c.contains("neve") { return ("cloud.snow.fill", Theme.text) }
+        if c.contains("garoa") || c.contains("chuvisco") { return ("cloud.drizzle.fill", Theme.info) }
+        if c.contains("chuva") || c.contains("aguaceiro") { return ("cloud.rain.fill", Theme.info) }
+        if c.contains("nevoeiro") || c.contains("neblina") || c.contains("névoa") || c.contains("bruma") { return ("cloud.fog.fill", Theme.muted) }
+        if c.contains("parcial") || c.contains("poucas") { return (night ? "cloud.moon.fill" : "cloud.sun.fill", Theme.warn) }
+        if c.contains("nublado") || c.contains("encoberto") || c.contains("nuvens") { return ("cloud.fill", Theme.muted) }
+        return (night ? "moon.stars.fill" : "sun.max.fill", Theme.warn)
     }
 }
 

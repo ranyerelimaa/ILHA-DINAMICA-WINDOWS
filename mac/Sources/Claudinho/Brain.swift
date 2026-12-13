@@ -139,7 +139,7 @@ final class Brain: ObservableObject {
         if flash != nil { return true }
         if cfg.showCharacter && (mode == .expanded || cfg.string("ilha_compacta_esquerda", "personagem") == "personagem") { return true }
         // ilha fechada automática: onda da música, pontinhos do "trabalhando", sininho do "esperando"
-        if autoLeft && mode == .compact && upcomingEvent == nil {
+        if !idleSlideFixed && autoLeft && mode == .compact && upcomingEvent == nil {
             if nowPlaying?.playing == true { return true }
             if ["trabalhando", "esperando"].contains(claudeState) { return true }
         }
@@ -150,6 +150,9 @@ final class Brain: ObservableObject {
     // estado do Claude Code para a ilha fechada
     @Published var waitingSince: Date?
     @Published var lastStopAt: Date?
+    /// ilha fechada com o Claude parado: qual informação está aparecendo (clima, data, compromisso...)
+    @Published var idleSlide = 0
+    var idleSlideFixed = false   // só nas fotos do CI
 
     /// "esperando" (pediu algo), "trabalhando", "pronto" (respondeu há pouco) ou "parado"
     var claudeState: String {
@@ -174,6 +177,15 @@ final class Brain: ObservableObject {
         let c = cfg.string("ilha_compacta_esquerda", "personagem")
         return c == "auto" || (c == "personagem" && !cfg.showCharacter)
     }
+
+    /// próximo compromisso de hoje (fora da janela de 15 min), para a ilha fechada
+    var nextEventToday: AgendaItem? {
+        let now = Date()
+        return agenda.events.first { e in
+            guard !e.allDay, let st = e.start else { return false }
+            return st > now && Calendar.current.isDateInToday(st)
+        }
+    }
     private var musicReading = false
     private var lastHoverUsage = Date.distantPast
     private var lastHoverLog = Date.distantPast
@@ -184,6 +196,9 @@ final class Brain: ObservableObject {
         // redesenha só 1x por segundo com a ilha aberta (ou trabalhando); fechada, 1x por minuto basta
         let sec = Calendar.current.component(.second, from: Date())
         if mode != .compact || !working.isEmpty || sec == 0 { clock &+= 1 }
+        // Claude parado: alterna as informações da ilha fechada a cada 6 s
+        if autoLeft && mode == .compact && claudeState == "parado" && upcomingEvent == nil && nowPlaying?.playing != true
+            && Int(Date().timeIntervalSince1970) % 6 == 0 { idleSlide &+= 1 }
         let musicEvery: Double = mode == .expanded ? 2 : 5
         let wantMusic = (mode == .expanded && cfg.widgets.contains(.musica)) || autoLeft
         if wantMusic && !musicReading && Date().timeIntervalSince(lastMusicRead) >= musicEvery {
