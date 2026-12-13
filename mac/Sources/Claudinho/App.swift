@@ -35,7 +35,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // demonstração (usada no CI para tirar fotos da ilha)
         if let demo = ProcessInfo.processInfo.environment["CLAUDINHO_DEMO"] {
             UserDefaults.standard.set(true, forKey: "boasVindas")
-            brain.cfg.setWidgetIds(HoverWidget.allCases.map { $0.rawValue } + brain.cfg.customWidgets.map { $0.id })
+            if let w = ProcessInfo.processInfo.environment["CLAUDINHO_WIDGETS"] {
+                brain.cfg.setWidgetIds(w.split(separator: ",").map(String.init))
+            } else {
+                brain.cfg.setWidgetIds(HoverWidget.allCases.map { $0.rawValue } + brain.cfg.customWidgets.map { $0.id })
+            }
             if ProcessInfo.processInfo.environment["CLAUDINHO_SEM_PERSONAGEM"] != nil {
                 brain.cfg.set("mostrar_personagem", false); brain.cfg.set("ilha_compacta_esquerda", "relogio")
             }
