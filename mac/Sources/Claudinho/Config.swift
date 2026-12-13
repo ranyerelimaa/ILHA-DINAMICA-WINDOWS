@@ -144,6 +144,7 @@ final class Config {
         "bandeja": [String](),
         "atalhos_widget": [String](),
         "ilha_compacta_esquerda": "personagem",
+        "detectar_app_claude": true,
         "widgets_personalizados": [
             ["nome": "IP do Mac na rede", "tipo": "comando", "valor": "ipconfig getifaddr en0 || ipconfig getifaddr en1", "intervalo_seg": 300],
         ],
@@ -294,6 +295,8 @@ final class Diag {
         l.append("Ilha: modo \(brain.mode)  ·  abrir: \(cfg.bool("ilha_abrir_com_clique") ? "só ao clicar" : "ao passar a seta")  ·  atraso \(cfg.int("ilha_atraso_abrir_ms")) ms  ·  editando: \(brain.editing ? "sim" : "não")")
         l.append("Seta em cima da ilha: \(hoverCount) vezes  ·  última: \(d(lastHover))  ·  seta agora: \(Int(NSEvent.mouseLocation.x)),\(Int(NSEvent.mouseLocation.y))")
         l.append("Widgets: \(cfg.widgetIds.joined(separator: ", "))")
+        l.append("Música: \(brain.nowPlaying.map { "\($0.app) · \($0.title) · \($0.playing ? "tocando" : "pausada")" } ?? "nada")  ·  erro: \(brain.musicError ?? "nenhum")")
+        l.append("Claude: \(brain.claudeState)  ·  app Claude respondendo: \(brain.appWorking ? "sim" : "não")  ·  serviço: \(brain.feeds.claudeStatus?.text ?? "--")")
         l.append("Uso: 5h \(brain.five.map { "\($0)%" } ?? "--")  ·  semana \(brain.week.map { "\($0)%" } ?? "--")  ·  último ok: \(d(usageOk))")
         l.append("Uso, último erro: \(usageError.isEmpty ? "nenhum" : usageError) (\(d(usageErrorAt)))  ·  HTTP \(lastHTTP)")
         l.append("Login: \(credsSource.isEmpty ? "não lido" : credsSource)  ·  vence: \(d(tokenExpires))  ·  renovação: \(renewResult.isEmpty ? "nenhuma" : renewResult)")

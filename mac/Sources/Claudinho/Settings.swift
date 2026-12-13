@@ -178,6 +178,8 @@ struct GeneralPane: View {
             }
             Section {
                 Toggle("Avisar quando o Claude terminar uma tarefa", isOn: m.bool("avisar_tarefas_claude"))
+                Toggle("Mostrar \"Trabalhando\" também quando o app Claude estiver respondendo", isOn: m.bool("detectar_app_claude"))
+                footnote("O app Claude não avisa quando está respondendo; o Claudinho percebe pelo uso de processador do app. Conversas no navegador e sessões na nuvem não chegam ao Mac.")
                 HStack {
                     Button("Ligar avisos do Claude Code (hooks)") { hookMsg = Hook.install(); m.brain.say(hookMsg, kind: "ok", secs: 8) }
                     if !hookMsg.isEmpty { footnote(hookMsg).lineLimit(2) }
