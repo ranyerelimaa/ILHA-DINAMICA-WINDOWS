@@ -666,21 +666,51 @@ struct AutoWing: View {
     let size: CGFloat
     private let small = Font.system(size: 11, weight: .semibold).monospacedDigit()
 
-    var body: some View {
-        if let e = brain.upcomingEvent, let st = e.start {
-            let mins = Int(ceil(st.timeIntervalSinceNow / 60))
-            HStack(spacing: 4) {
-                Image(systemName: "calendar").font(.system(size: 11, weight: .semibold)).foregroundColor(Color(nsColor: e.color))
-                Text(mins <= 0 ? "agora" : "\(mins) min").font(small).foregroundColor(Theme.text).lineLimit(1)
-            }
-            .help("\(e.title) às \(e.time)")
-        } else if let np = brain.nowPlaying, np.playing {
-            HStack(spacing: 5) {
-                artwork(np).frame(width: size - 2, height: size - 2).clipShape(RoundedRectangle(cornerRadius: 4))
-                Ticking(ticker: brain.ticker) { t in Equalizer(t: t) }.frame(width: 16, height: 12)
-            }
-            .help("\(np.title) · \(np.artist)")
+    /// o que está acontecendo agora; com mais de uma coisa, a ilha alterna entre elas
+    var activities: [String] {
+        var o: [String] = []
+        if brain.upcomingEvent?.start != nil { o.append("evento") }
+        if brain.nowPlaying?.playing == true { o.append("musica") }
+        if ["esperando", "trabalhando", "pronto"].contains(brain.claudeState) { o.append("claude") }
+        return o
+    }
+
+    @ViewBuilder var body: some View {
+        let acts = activities
+        if acts.isEmpty {
+            claude
         } else {
+            let a = acts[brain.idleSlide % acts.count]
+            ZStack(alignment: .leading) {
+                activity(a).id(a)
+                    .transition(.asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity),
+                                            removal: .move(edge: .top).combined(with: .opacity)))
+            }
+            .frame(height: size).clipped()
+            .animation(.spring(response: 0.45, dampingFraction: 0.85), value: a)
+        }
+    }
+
+    @ViewBuilder func activity(_ a: String) -> some View {
+        switch a {
+        case "evento":
+            if let e = brain.upcomingEvent, let st = e.start {
+                let mins = Int(ceil(st.timeIntervalSinceNow / 60))
+                HStack(spacing: 4) {
+                    Image(systemName: "calendar").font(.system(size: 11, weight: .semibold)).foregroundColor(Color(nsColor: e.color))
+                    Text(mins <= 0 ? "agora" : "\(mins) min").font(small).foregroundColor(Theme.text).lineLimit(1)
+                }
+                .help("\(e.title) às \(e.time)")
+            }
+        case "musica":
+            if let np = brain.nowPlaying {
+                HStack(spacing: 5) {
+                    artwork(np).frame(width: size - 2, height: size - 2).clipShape(RoundedRectangle(cornerRadius: 4))
+                    Ticking(ticker: brain.ticker) { t in Equalizer(t: t) }.frame(width: 16, height: 12)
+                }
+                .help("\(np.title) · \(np.artist)")
+            }
+        default:
             claude
         }
     }
@@ -725,21 +755,24 @@ struct AutoWing: View {
             let (ic, col) = Self.weatherSymbol(w.cond)
             out.append(IdleItem(id: "clima", icon: ic, iconColor: col, text: "\(w.temp)°", help: "\(w.temp)°C · \(w.cond)"))
         }
-        // status do Claude: livre (nada rodando) ou, se o serviço da Anthropic estiver com problema, o aviso
+        // serviço do Claude com problema: só aparece quando há algo errado
         let st = brain.feeds.claudeStatus
         switch st?.indicator ?? "none" {
         case "minor":
             out.append(IdleItem(id: "claude", icon: "exclamationmark.triangle.fill", iconColor: Theme.warn, text: "Instável", help: "Claude: \(st?.text ?? "")"))
         case "major", "critical":
             out.append(IdleItem(id: "claude", icon: "xmark.octagon.fill", iconColor: Theme.bad, text: "Fora do ar", help: "Claude: \(st?.text ?? "")"))
-        default:
-            out.append(IdleItem(id: "claude", icon: "sparkle", iconColor: Theme.acc, text: "Livre", help: "Claude parado · serviço funcionando normalmente"))
+        default: break
         }
         return out
     }
 
     @ViewBuilder var idle: some View {
         let items = idleItems
+        if items.isEmpty {
+            // ainda sem o clima: só um sinalzinho discreto
+            Image(systemName: "sparkle").font(.system(size: 12, weight: .semibold)).foregroundColor(Theme.acc.opacity(0.75)).help("Claude parado")
+        } else {
         let it = items[brain.idleSlide % items.count]
         ZStack(alignment: .leading) {
             HStack(spacing: 4) {
@@ -753,6 +786,7 @@ struct AutoWing: View {
         .frame(height: size).clipped()
         .animation(.spring(response: 0.45, dampingFraction: 0.85), value: it.id)
         .help(it.help)
+        }
     }
 
     /// ícone do SF Symbols para a condição do tempo (wttr.in em português)

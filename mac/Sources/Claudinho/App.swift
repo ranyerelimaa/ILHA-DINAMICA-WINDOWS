@@ -70,6 +70,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     let p = c.split(separator: "|")
                     b.feeds.weather = Weather(cond: p.count > 1 ? String(p[1]) : "Ensolarado", temp: Int(p[0]) ?? 28)
                 }
+                if env["CLAUDINHO_MUSICA"] != nil {
+                    b.demoMusic = true; b.nowPlaying = NowPlaying(app: "Spotify", title: "Demonstração", artist: "Claudinho", playing: true)
+                }
                 if env["CLAUDINHO_APP_TRABALHANDO"] != nil { b.demoAppWorking = true; b.appWorking = true }
                 if let sl = env["CLAUDINHO_SLIDE"], let n = Int(sl) { b.idleSlideFixed = true; b.idleSlide = n }
                 switch demo {

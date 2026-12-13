@@ -145,7 +145,7 @@ final class Brain: ObservableObject {
         if flash != nil { return true }
         if cfg.showCharacter && (mode == .expanded || cfg.string("ilha_compacta_esquerda", "personagem") == "personagem") { return true }
         // ilha fechada automática: onda da música, pontinhos do "trabalhando", sininho do "esperando"
-        if !idleSlideFixed && autoLeft && mode == .compact && upcomingEvent == nil {
+        if autoLeft && mode == .compact {
             if nowPlaying?.playing == true { return true }
             if ["trabalhando", "esperando"].contains(claudeState) { return true }
         }
@@ -163,6 +163,7 @@ final class Brain: ObservableObject {
     /// o app Claude (chat, Cowork) está gerando uma resposta? (estimado pelo uso de CPU do app)
     @Published var appWorking = false
     var demoAppWorking = false   // só nas fotos do CI
+    var demoMusic = false        // só nas fotos do CI
     private var appBusy = 0, appQuiet = 0, appWorkStart: Date?, appReading = false, lastAppRead = Date.distantPast
 
     /// "esperando" (pediu algo), "trabalhando", "pronto" (respondeu há pouco) ou "parado"
@@ -199,13 +200,13 @@ final class Brain: ObservableObject {
         // redesenha só 1x por segundo com a ilha aberta (ou trabalhando); fechada, 1x por minuto basta
         let sec = Calendar.current.component(.second, from: Date())
         if mode != .compact || !working.isEmpty || sec == 0 { clock &+= 1 }
-        // Claude parado: alterna as informações da ilha fechada a cada 6 s
-        if autoLeft && mode == .compact && claudeState == "parado" && upcomingEvent == nil && nowPlaying?.playing != true
+        // ilha fechada: alterna as atividades (ou as informações, com o Claude parado) a cada 6 s
+        if !idleSlideFixed && autoLeft && mode == .compact
             && Int(Date().timeIntervalSince1970) % 6 == 0 { idleSlide &+= 1 }
         checkClaudeApp()
         let musicEvery: Double = mode == .expanded ? 2 : 5
         let wantMusic = (mode == .expanded && cfg.widgets.contains(.musica)) || autoLeft
-        if wantMusic && !musicReading && Date().timeIntervalSince(lastMusicRead) >= musicEvery {
+        if wantMusic && !demoMusic && !musicReading && Date().timeIntervalSince(lastMusicRead) >= musicEvery {
             lastMusicRead = Date(); musicReading = true
             DispatchQueue.global(qos: .utility).async {
                 let res = Music.read()
