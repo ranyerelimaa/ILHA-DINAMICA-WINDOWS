@@ -33,7 +33,12 @@ final class Brain: ObservableObject {
     private let events = EventsReader()
 
     // ---- o que a ilha mostra ----
-    @Published var tick = 0
+    /// contador de 0,1 s; NÃO é @Published (redesenhar a ilha inteira 10x por segundo travava o Mac).
+    /// Só as animações pequenas (o Claudinho, a bolinha piscando) observam o `ticker`.
+    var tick = 0
+    let ticker = Ticker()
+    /// muda uma vez por segundo: atualiza relógios, contagens e o "Trabalhando..."
+    @Published var clock = 0
     @Published var mode: IslandMode = .compact
     @Published var flash: Flash?
     @Published var unread: [Flash] = []
@@ -102,7 +107,7 @@ final class Brain: ObservableObject {
     func start() {
         if usageSvc.cacheIsFresh, let u = usageSvc.current { showUsage(u, nil, initial: true) } else { usageSvc.refresh() }
         repeatEvery( 0.1) { [weak self] in self?.step() }
-        repeatEvery( 300) { [weak self] in self?.usageSvc.refresh() }
+        repeatEvery( 120) { [weak self] in self?.usageSvc.refresh() }
         repeatEvery( 1) { [weak self] in self?.everySecond() }
         repeatEvery( 30) { [weak self] in self?.everyHalfMinute() }
         readSecurity()
@@ -113,6 +118,7 @@ final class Brain: ObservableObject {
     // ================= Relógios =================
     private func step() {
         tick &+= 1
+        if needsAnimation { ticker.t = tick }
         // alerta urgente: a ilha treme e bate na tela (toc-toc-toc)
         if let f = flash, f.urgent {
             let every: Double = Date().timeIntervalSince(alertStart) < 30 ? 5 : 15
@@ -123,13 +129,27 @@ final class Brain: ObservableObject {
         updateMode()
     }
 
+    /// só anima quando tem algo animado na tela (o Claudinho ou um aviso piscando)
+    private var needsAnimation: Bool {
+        if flash != nil { return true }
+        if cfg.showCharacter && (mode == .expanded || cfg.string("ilha_compacta_esquerda", "personagem") == "personagem") { return true }
+        return false
+    }
+
+    private var lastMusicRead = Date.distantPast
+    private var musicReading = false
+    private var lastHoverUsage = Date.distantPast
+
     private func everySecond() {
         checkReminders(); checkPomodoro(); checkEvents(); runCustomWidgets()
-        if tick % 20 == 0 { cpu = sys.cpu(); ram = sys.ram() }
-        if mode == .expanded && cfg.widgets.contains(.musica) {
+        // redesenha só 1x por segundo com a ilha aberta (ou trabalhando); fechada, 1x por minuto basta
+        let sec = Calendar.current.component(.second, from: Date())
+        if mode != .compact || !working.isEmpty || sec == 0 { clock &+= 1 }
+        if mode == .expanded && !musicReading && Date().timeIntervalSince(lastMusicRead) >= 2 && cfg.widgets.contains(.musica) {
+            lastMusicRead = Date(); musicReading = true
             DispatchQueue.global(qos: .utility).async {
                 let np = Music.read()
-                DispatchQueue.main.async { self.nowPlaying = np }
+                DispatchQueue.main.async { self.musicReading = false; if self.nowPlaying != np { self.nowPlaying = np } }
             }
         }
     }
@@ -137,8 +157,9 @@ final class Brain: ObservableObject {
     private func everyHalfMinute() {
         checkHealth(); checkMorning(); updateKeepAwake(); checkDailyCheckup()
         feeds.tick()
-        battery = sys.battery()
-        cpu = sys.cpu(); ram = sys.ram()
+        let bat = sys.battery(); if bat != battery { battery = bat }
+        let c = sys.cpu(), r = sys.ram()
+        if c != cpu { cpu = c }; if r != ram { ram = r }
         DispatchQueue.global(qos: .utility).async {
             let h = SysInfo.heaviestProcess()
             DispatchQueue.main.async { self.heaviest = h }
@@ -187,7 +208,10 @@ final class Brain: ObservableObject {
             showNextFlash()
         }
         if wantOpen && !suppressHover {
-            if !hover { hover = true; hoverPhrase = Phrases.hover(name: myName(), weather: feeds.weather, mood: mood, skin: skin, working: !working.isEmpty); refreshAgenda() }
+            if !hover {
+                hover = true; hoverPhrase = Phrases.hover(name: myName(), weather: feeds.weather, mood: mood, skin: skin, working: !working.isEmpty); refreshAgenda()
+                if Date().timeIntervalSince(lastHoverUsage) > 45 { lastHoverUsage = Date(); usageSvc.refresh() }
+            }
         } else if hover && !over {
             hover = false; hoverUntil = Date().addingTimeInterval(Double(cfg.int("ilha_tempo_fechar_ms")) / 1000)
         }
@@ -201,6 +225,7 @@ final class Brain: ObservableObject {
 
     /// recolhe a ilha na hora (menu "Recolher a ilha")
     func collapse() {
+        editing = false
         flash = nil; flashQueue.removeAll(); pinUntil = .distantPast; hoverUntil = .distantPast; hover = false; suppressHover = true
         updateMode()
     }
@@ -343,7 +368,7 @@ final class Brain: ObservableObject {
         if let u = u {
             five = u.five; week = u.week; fiveReset = u.fiveReset; weekReset = u.weekReset
             let mins = Int(Date().timeIntervalSince(u.savedAt) / 60)
-            usageNote = err == nil ? "" : "(há \(mins) min)"
+            usageNote = err == nil ? "" : (err!.hasPrefix("Renovando") ? "renovando o login" : "dados de há \(mins) min")
         } else {
             five = nil; week = nil
             usageNote = err == "NOLOGIN" ? "Faça /login no Claude Code" : (err ?? "")
@@ -383,7 +408,7 @@ final class Brain: ObservableObject {
 
     // ================= Texto da ilha compacta =================
     func statusText() -> (String, Color) {
-        if !working.isEmpty { return ("Trabalhando" + String(repeating: ".", count: 1 + (tick / 5) % 3), Theme.acc) }
+        if !working.isEmpty { return ("Trabalhando" + String(repeating: ".", count: 1 + clock % 3), Theme.acc) }
         if !unread.isEmpty { return (unread.count == 1 ? "1 aviso não lido" : "\(unread.count) avisos não lidos", Theme.info) }
         if pomo.phase == "focus" { return ("Foco · faltam \(Int(ceil(pomo.until.timeIntervalSinceNow / 60))) min", Theme.info) }
         if let nx = state.reminders.min(by: { $0.quando < $1.quando }), nx.quando > Date(), nx.quando.timeIntervalSinceNow < 3600 {
@@ -443,7 +468,7 @@ final class Brain: ObservableObject {
             let sid = (ev["sessao"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "sem-id"
             switch ev["tipo"] as? String {
             case "start": working[sid] = Date()
-            case "stop": lastStop = ev; working[sid] = nil
+            case "stop": lastStop = ev; working[sid] = nil; usageSvc.refresh(soon: true)
             case "notification": lastNote = ev
             default: break
             }
@@ -810,3 +835,6 @@ struct NotchGeometry: Equatable {
         return g
     }
 }
+
+/// relógio das animações (só as views pequenas observam)
+final class Ticker: ObservableObject { @Published var t = 0 }

@@ -39,7 +39,7 @@ final class SysInfo {
         return total > 0 ? min(100, Int((used / total * 100).rounded())) : 0
     }
 
-    struct Battery { let percent: Int; let charging: Bool; let plugged: Bool }
+    struct Battery: Equatable { let percent: Int; let charging: Bool; let plugged: Bool }
     func battery() -> Battery? {
         guard let blob = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
               let list = IOPSCopyPowerSourcesList(blob)?.takeRetainedValue() as? [CFTypeRef] else { return nil }
