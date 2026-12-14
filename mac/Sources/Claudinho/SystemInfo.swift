@@ -112,9 +112,10 @@ final class SysInfo {
     }
 }
 
-/// Estado de segurança do Mac (lido a cada 5 min, fora da thread principal).
+/// Estado de segurança do Mac (lido a cada minuto e ao abrir a ilha, fora da thread principal).
 struct SecurityStatus {
     var firewall: Bool?
+    var firewallRaw = ""
     var fileVault: Bool?
     var gatekeeper: Bool?
     var sip: Bool?
@@ -134,8 +135,14 @@ struct SecurityStatus {
 
     static func read() -> SecurityStatus {
         var s = SecurityStatus()
-        let fw = Shell.run("/usr/libexec/ApplicationFirewall/socketfilterfw", ["--getglobalstate"], timeout: 10).1.lowercased()
-        if !fw.isEmpty { s.firewall = fw.contains("enabled") || fw.contains("state = 1") || fw.contains("state = 2") }
+        // "Firewall is enabled. (State = 1)" / "Firewall is disabled. (State = 0)" / "...blocking all... (State = 2)"
+        let fw = Shell.run("/usr/libexec/ApplicationFirewall/socketfilterfw", ["--getglobalstate"], timeout: 10).1
+        s.firewallRaw = fw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let low = fw.lowercased()
+        if let r = low.range(of: #"state\s*=\s*(\d)"#, options: .regularExpression), let d = low[r].last?.wholeNumberValue {
+            s.firewall = d >= 1
+        } else if low.contains("disabled") { s.firewall = false }
+        else if low.contains("enabled") || low.contains("blocking") { s.firewall = true }
         let fv = Shell.run("/usr/bin/fdesetup", ["status"], timeout: 10).1
         if !fv.isEmpty { s.fileVault = fv.contains("On") }
         let gk = Shell.run("/usr/sbin/spctl", ["--status"], timeout: 10).1

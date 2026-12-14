@@ -300,6 +300,7 @@ final class Diag {
         l.append("Uso: 5h \(brain.five.map { "\($0)%" } ?? "--")  ·  semana \(brain.week.map { "\($0)%" } ?? "--")  ·  último ok: \(d(usageOk))")
         l.append("Uso, último erro: \(usageError.isEmpty ? "nenhum" : usageError) (\(d(usageErrorAt)))  ·  HTTP \(lastHTTP)")
         l.append("Login: \(credsSource.isEmpty ? "não lido" : credsSource)  ·  vence: \(d(tokenExpires))  ·  renovação: \(renewResult.isEmpty ? "nenhuma" : renewResult)")
+        l.append("Segurança: \(brain.security.text)  ·  firewall: \(brain.security.firewallRaw.isEmpty ? "sem resposta" : brain.security.firewallRaw)")
         let w = Watchdog.shared
         if !w.hangSummary.isEmpty { l.append("— Último congelamento —\n" + w.hangSummary) }
         if !w.crashSummary.isEmpty { l.append("— Última queda —\n" + w.crashSummary) }

@@ -122,7 +122,7 @@ final class Brain: ObservableObject {
         repeatEvery( 1) { [weak self] in self?.everySecond() }
         repeatEvery( 30) { [weak self] in self?.everyHalfMinute() }
         readSecurity()
-        repeatEvery( 300) { [weak self] in self?.readSecurity() }
+        repeatEvery( 60) { [weak self] in self?.readSecurity() }
         _ = sys.cpu()
     }
 
@@ -307,6 +307,7 @@ final class Brain: ObservableObject {
             if !hover {
                 if Date().timeIntervalSince(lastHoverLog) > 3 { lastHoverLog = Date(); hoverOpens += 1; Log.write("Ilha aberta pela seta (\(hoverOpens)ª vez)") }
                 hover = true; hoverPhrase = Phrases.hover(name: myName(), weather: feeds.weather, mood: mood, skin: skin, working: !working.isEmpty); refreshAgenda()
+                if Date().timeIntervalSince(lastSecRead) > 10 { readSecurity() }
                 if Date().timeIntervalSince(lastHoverUsage) > 45 { lastHoverUsage = Date(); usageSvc.refresh() }
                 refreshMacApps()
             }
@@ -517,10 +518,13 @@ final class Brain: ObservableObject {
     }
 
     // ================= Segurança =================
+    private var lastSecRead = Date.distantPast
     private func readSecurity() {
+        lastSecRead = Date()
         DispatchQueue.global(qos: .utility).async {
             let s = SecurityStatus.read()
             DispatchQueue.main.async {
+                if s.text != self.security.text { Log.write("Segurança: \(s.text) (firewall: \(s.firewallRaw))") }
                 self.security = s
                 if s.level == "alert" && self.lastSecLevel != "alert" && ProcessInfo.processInfo.environment["CLAUDINHO_DEMO"] == nil {
                     self.islandFlash("Alerta de segurança", s.text, kind: "alert", sticky: true, action: "security", mood: "surprise")
